@@ -1,0 +1,43 @@
+diff -ruN -x .langfuse -x __pycache__ -x '*.pyc' a/bot/extract.py b/bot/extract.py
+--- a/bot/extract.py
++++ b/bot/extract.py
+@@ -2,6 +2,7 @@
+ from __future__ import annotations
+ 
+ import json
++import re
+ 
+ from .config import EXTRACT
+ from .llm import chat
+@@ -19,6 +20,10 @@
+ 
+ def parse_json(text: str) -> dict:
+     """The model's JSON object; {} if it returned none."""
++    text = text.strip()
++    fenced = re.match(r"^```(?:json)?\s*(.*?)\s*```$", text, re.DOTALL | re.IGNORECASE)
++    if fenced:
++        text = fenced.group(1)
+     try:
+         value = json.loads(text)
+     except ValueError:
+@@ -32,6 +37,13 @@
+     return label if label in CATEGORIES else "other"
+ 
+ 
++def normalize_order_id(order_id: str) -> str:
++    """Canonical form: upper case, hyphen between the letter prefix and the digits (b2017 -> B-2017)."""
++    order_id = order_id.strip().lstrip("#").upper()
++    m = re.fullmatch(r"([A-Z]+)[\s-]*(\d+)", order_id)
++    return f"{m.group(1)}-{m.group(2)}" if m else order_id
++
++
+ def extract(ticket: str) -> dict:
+     fields = parse_json(chat("extract", [
+         {"role": "system", "content": EXTRACT_PROMPT},
+@@ -40,5 +52,5 @@
+     order_id = fields.get("order_id")
+     return {
+         "category": normalize_category(fields.get("category")),
+-        "order_id": order_id.strip() if isinstance(order_id, str) and order_id.strip() else None,
++        "order_id": normalize_order_id(order_id) if isinstance(order_id, str) and order_id.strip() else None,
+     }

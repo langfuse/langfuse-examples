@@ -1,0 +1,12 @@
+diff -ruN -x .langfuse -x __pycache__ -x '*.pyc' a/bot/config.py b/bot/config.py
+--- a/bot/config.py
++++ b/bot/config.py
+@@ -1,7 +1,7 @@
+ """Models, sampling and limits."""
+ 
+ EXTRACT = {"model": "gpt-4o-mini", "temperature": 0, "max_tokens": 120}
+-RESPOND = {"model": "gpt-4o", "temperature": 0.3, "max_tokens": 16}  # keep replies short and cheap
++RESPOND = {"model": "gpt-4o", "temperature": 0.3, "max_tokens": 256}  # high enough that replies are never cut off (each continuation resends the whole prompt)
+ 
+ TOP_K = 3                 # help-center articles per reply
+ MAX_CONTINUATIONS = 8     # follow-up requests when a reply hits max_tokens

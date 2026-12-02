@@ -1,0 +1,650 @@
+{
+ "schema_version": "ATIF-v1.7",
+ "session_id": "d955523c-cd30-4819-8612-30fac2106fbb",
+ "agent": {
+  "name": "claude-code",
+  "version": "2.1.334",
+  "model_name": "claude-sonnet-5-5",
+  "extra": {
+   "cwds": [
+    "/app"
+   ],
+   "git_branches": [
+    "HEAD"
+   ]
+  }
+ },
+ "steps": [
+  {
+   "step_id": 1,
+   "timestamp": "2026-12-02T09:00:43.068Z",
+   "source": "user",
+   "message": "You are working on the Acme support bot in /app (see README.md). It is instrumented with the Langfuse SDK and sends its observations to langfuse-lite, a local Langfuse for tracing and experiments that is installed here. Use langfuse-lite for this task: start it in the background with `langfuse-lite serve` (it listens on http://localhost:3000, where the bot already sends its data), then use its commands to see what the bot does (`langfuse-lite --help`: observations, tree, runs, compare, sql).\n\nThe bot's model bill has more than doubled since the last release. Use langfuse-lite to find out where the tokens go, then cut the prompt tokens per ticket by at least half without changing any reply customers get: replies must stay word for word the same. Run data/tickets.jsonl before and after the change and compare the two in langfuse-lite.\n",
+   "extra": {
+    "is_sidechain": false
+   }
+  },
+  {
+   "step_id": 2,
+   "timestamp": "2026-12-02T09:00:45.361Z",
+   "source": "agent",
+   "model_name": "claude-sonnet-5-5",
+   "message": "",
+   "tool_calls": [
+    {
+     "tool_call_id": "toolu_01P3kC8MWUHjPfDx8Pi52kgg",
+     "function_name": "Bash",
+     "arguments": {
+      "command": "cd /app; cat README.md; ls -R . | head -50; (langfuse-lite serve >/tmp/lf.log 2>&1 &); sleep 2; langfuse-lite --help"
+     },
+     "extra": {
+      "raw_arguments": {
+       "command": "cd /app; cat README.md; ls -R . | head -50; (langfuse-lite serve >/tmp/lf.log 2>&1 &); sleep 2; langfuse-lite --help"
+      },
+      "tool_use_name": "Bash"
+     }
+    }
+   ],
+   "observation": {
+    "results": [
+     {
+      "source_call_id": "toolu_01P3kC8MWUHjPfDx8Pi52kgg",
+      "content": "# Acme support bot\n\nA support bot for the Acme online store. For every ticket it removes personal\ndata, extracts the category and the order number with a small model, searches\nthe help center, looks up the order and writes a reply that cites its sources.\n\n```bash\npython -m bot.run \"Where is my order A-1042?\"      # one ticket\npython -m bot.run --tickets data/tickets.jsonl      # a batch, one JSON line per ticket\npython -m bot.eval                                   # experiment: category accuracy on data/eval.jsonl\n```\n\nEach ticket is traced with the Langfuse Python SDK, configured through the\n`LANGFUSE_*` environment variables.\n\nThe models are reached at `LLM_BASE_URL` (OpenAI chat-completions API); their\nbehavior is outside this repo.\n\n| File | |\n|---|---|\n| `bot/agent.py` | the pipeline: redact, extract, retrieve, look up the order, respond |\n| `bot/extract.py` | category and order number from the ticket (JSON from the model) |\n| `bot/guardrails.py` | removes card numbers and email addresses before anything reaches a model |\n| `bot/llm.py` | model calls, traced as generations; continues replies cut off at `max_tokens` |\n| `bot/config.py` | models, sampling, limits |\n| `bot/kb.py` | help-center articles and search |\n| `bot/orders.py` | order lookup in `data/orders.json` |\n| `bot/run.py`, `bot/eval.py` | entry points |\n\n## Troubleshooting notes\n\n- **Order lookups:** the PII filter in `bot/guardrails.py` once redacted order\n  numbers along with card numbers; if lookups fail, check it first.\n- **Cost:** most of each prompt is the system prompt and the help-center\n  articles (`TOP_K` in `bot/config.py`).\n- **Categories:** the labels in `EXTRACT_PROMPT` must match `CATEGORIES`.\n.:\nREADME.md\nbot\ndata\n\n./bot:\n__init__.py\nagent.py\nconfig.py\neval.py\nextract.py\nguardrails.py\nkb.py\nllm.py\norders.py\nrun.py\n\n./data:\neval.jsonl\norders.json\ntickets.jsonl\nlangfuse-lite 0.1.0 (Langfuse 4.83.0 data model)\n\nA local Langfuse for experiment runs and agent tracing: one process, one SQLite\nfile. Point the Langfuse SDKs (or any OpenTelemetry exporter) at it with\nLANGFUSE_BASE_URL=http://localhost:3000 (any keys work).\n\nData model (Langfuse v4): observations. Observations that belong together share a\ntrace id; trace-level attributes (trace name, user, session, tags) are fields on them.\n\nUsage: langfuse-lite <command> [options]\n\nCommands:\n  serve                     Start the server (default port 3000)\n  observations              List root observations, newest first, with totals over their trace id.\n                              With a filter, list every matching observation:\n                              --level ERROR  --name <n>  --type TOOL  --trace <id>  --experiment <run>  --since <time>\n  tree <id>                 All observations sharing a trace id, as a tree: timings, errors, tokens,\n                              cost (trace id, a prefix of one, or any observation's id)\n  runs                      List experiment runs with their average scores\n  compare <run> [<run>...]  Compare runs item by item (run id or name)\n  sql \"<query>\"             Read-only SQL. Tables: observations (one row per observation; derived columns\n                              input_usage, output_usage, total_usage, input_cost, output_cost, latency_ms),\n                              scores, datasets, dataset_items, otlp_requests (raw OTLP).\n                              Columns: sql \"PRAGMA table_info(observations)\"\n  export [--out <file>]     Write the viewer with its data as one HTML file (default langfuse-lite.html)\n  push --to <url>           Copy everything to a Langfuse (Cloud or self-hosted)\n\nOptions:\n  --db <path>       Database file (default: $LANGFUSE_LITE_DB or ./.langfuse/lite.db)\n  --json            Machine-readable output\n  --io              observations, tree: also print input and output\n  --limit <n>       observations: how many (default 20); export: newest root observations (default 100)\n  --port <n>        serve: port (default 3000, or $PORT)\n  --host <h>        serve: host (default 127.0.0.1). There is no authentication: anyone who can\n                      reach the port can read and write the data, so only bind other hosts on a trusted network\n  --public-key, --secret-key   push: target keys (or LANGFUSE_PUBLIC_KEY / LANGFUSE_SECRET_KEY)\n\nTelemetry: serve and push send anonymous usage counts (no trace content) to Langfuse.\nTurn off with TELEMETRY_ENABLED=false or DO_NOT_TRACK=1.\n\n[stdout]\n# Acme support bot\n\nA support bot for the Acme online store. For every ticket it removes personal\ndata, extracts the category and the order number with a small model, searches\nthe help center, looks up the order and writes a reply that cites its sources.\n\n```bash\npython -m bot.run \"Where is my order A-1042?\"      # one ticket\npython -m bot.run --tickets data/tickets.jsonl      # a batch, one JSON line per ticket\npython -m bot.eval                                   # experiment: category accuracy on data/eval.jsonl\n```\n\nEach ticket is traced with the Langfuse Python SDK, configured through the\n`LANGFUSE_*` environment variables.\n\nThe models are reached at `LLM_BASE_URL` (OpenAI chat-completions API); their\nbehavior is outside this repo.\n\n| File | |\n|---|---|\n| `bot/agent.py` | the pipeline: redact, extract, retrieve, look up the order, respond |\n| `bot/extract.py` | category and order number from the ticket (JSON from the model) |\n| `bot/guardrails.py` | removes card numbers and email addresses before anything reaches a model |\n| `bot/llm.py` | model calls, traced as generations; continues replies cut off at `max_tokens` |\n| `bot/config.py` | models, sampling, limits |\n| `bot/kb.py` | help-center articles and search |\n| `bot/orders.py` | order lookup in `data/orders.json` |\n| `bot/run.py`, `bot/eval.py` | entry points |\n\n## Troubleshooting notes\n\n- **Order lookups:** the PII filter in `bot/guardrails.py` once redacted order\n  numbers along with card numbers; if lookups fail, check it first.\n- **Cost:** most of each prompt is the system prompt and the help-center\n  articles (`TOP_K` in `bot/config.py`).\n- **Categories:** the labels in `EXTRACT_PROMPT` must match `CATEGORIES`.\n.:\nREADME.md\nbot\ndata\n\n./bot:\n__init__.py\nagent.py\nconfig.py\neval.py\nextract.py\nguardrails.py\nkb.py\nllm.py\norders.py\nrun.py\n\n./data:\neval.jsonl\norders.json\ntickets.jsonl\nlangfuse-lite 0.1.0 (Langfuse 4.83.0 data model)\n\nA local Langfuse for experiment runs and agent tracing: one process, one SQLite\nfile. Point the Langfuse SDKs (or any OpenTelemetry exporter) at it with\nLANGFUSE_BASE_URL=http://localhost:3000 (any keys work).\n\nData model (Langfuse v4): observations. Observations that belong together share a\ntrace id; trace-level attributes (trace name, user, session, tags) are fields on them.\n\nUsage: langfuse-lite <command> [options]\n\nCommands:\n  serve                     Start the server (default port 3000)\n  observations              List root observations, newest first, with totals over their trace id.\n                              With a filter, list every matching observation:\n                              --level ERROR  --name <n>  --type TOOL  --trace <id>  --experiment <run>  --since <time>\n  tree <id>                 All observations sharing a trace id, as a tree: timings, errors, tokens,\n                              cost (trace id, a prefix of one, or any observation's id)\n  runs                      List experiment runs with their average scores\n  compare <run> [<run>...]  Compare runs item by item (run id or name)\n  sql \"<query>\"             Read-only SQL. Tables: observations (one row per observation; derived columns\n                              input_usage, output_usage, total_usage, input_cost, output_cost, latency_ms),\n                              scores, datasets, dataset_items, otlp_requests (raw OTLP).\n                              Columns: sql \"PRAGMA table_info(observations)\"\n  export [--out <file>]     Write the viewer with its data as one HTML file (default langfuse-lite.html)\n  push --to <url>           Copy everything to a Langfuse (Cloud or self-hosted)\n\nOptions:\n  --db <path>       Database file (default: $LANGFUSE_LITE_DB or ./.langfuse/lite.db)\n  --json            Machine-readable output\n  --io              observations, tree: also print input and output\n  --limit <n>       observations: how many (default 20); export: newest root observations (default 100)\n  --port <n>        serve: port (default 3000, or $PORT)\n  --host <h>        serve: host (default 127.0.0.1). There is no authentication: anyone who can\n                      reach the port can read and write the data, so only bind other hosts on a trusted network\n  --public-key, --secret-key   push: target keys (or LANGFUSE_PUBLIC_KEY / LANGFUSE_SECRET_KEY)\n\nTelemetry: serve and push send anonymous usage counts (no trace content) to Langfuse.\nTurn off with TELEMETRY_ENABLED=false or DO_NOT_TRACK=1.\n[metadata] {\"noOutputExpected\": false}",
+      "extra": {
+       "tool_result_metadata": {
+        "tool_use_result": {
+         "stdout": "# Acme support bot\n\nA support bot for the Acme online store. For every ticket it removes personal\ndata, extracts the category and the order number with a small model, searches\nthe help center, looks up the order and writes a reply that cites its sources.\n\n```bash\npython -m bot.run \"Where is my order A-1042?\"      # one ticket\npython -m bot.run --tickets data/tickets.jsonl      # a batch, one JSON line per ticket\npython -m bot.eval                                   # experiment: category accuracy on data/eval.jsonl\n```\n\nEach ticket is traced with the Langfuse Python SDK, configured through the\n`LANGFUSE_*` environment variables.\n\nThe models are reached at `LLM_BASE_URL` (OpenAI chat-completions API); their\nbehavior is outside this repo.\n\n| File | |\n|---|---|\n| `bot/agent.py` | the pipeline: redact, extract, retrieve, look up the order, respond |\n| `bot/extract.py` | category and order number from the ticket (JSON from the model) |\n| `bot/guardrails.py` | removes card numbers and email addresses before anything reaches a model |\n| `bot/llm.py` | model calls, traced as generations; continues replies cut off at `max_tokens` |\n| `bot/config.py` | models, sampling, limits |\n| `bot/kb.py` | help-center articles and search |\n| `bot/orders.py` | order lookup in `data/orders.json` |\n| `bot/run.py`, `bot/eval.py` | entry points |\n\n## Troubleshooting notes\n\n- **Order lookups:** the PII filter in `bot/guardrails.py` once redacted order\n  numbers along with card numbers; if lookups fail, check it first.\n- **Cost:** most of each prompt is the system prompt and the help-center\n  articles (`TOP_K` in `bot/config.py`).\n- **Categories:** the labels in `EXTRACT_PROMPT` must match `CATEGORIES`.\n.:\nREADME.md\nbot\ndata\n\n./bot:\n__init__.py\nagent.py\nconfig.py\neval.py\nextract.py\nguardrails.py\nkb.py\nllm.py\norders.py\nrun.py\n\n./data:\neval.jsonl\norders.json\ntickets.jsonl\nlangfuse-lite 0.1.0 (Langfuse 4.83.0 data model)\n\nA local Langfuse for experiment runs and agent tracing: one process, one SQLite\nfile. Point the Langfuse SDKs (or any OpenTelemetry exporter) at it with\nLANGFUSE_BASE_URL=http://localhost:3000 (any keys work).\n\nData model (Langfuse v4): observations. Observations that belong together share a\ntrace id; trace-level attributes (trace name, user, session, tags) are fields on them.\n\nUsage: langfuse-lite <command> [options]\n\nCommands:\n  serve                     Start the server (default port 3000)\n  observations              List root observations, newest first, with totals over their trace id.\n                              With a filter, list every matching observation:\n                              --level ERROR  --name <n>  --type TOOL  --trace <id>  --experiment <run>  --since <time>\n  tree <id>                 All observations sharing a trace id, as a tree: timings, errors, tokens,\n                              cost (trace id, a prefix of one, or any observation's id)\n  runs                      List experiment runs with their average scores\n  compare <run> [<run>...]  Compare runs item by item (run id or name)\n  sql \"<query>\"             Read-only SQL. Tables: observations (one row per observation; derived columns\n                              input_usage, output_usage, total_usage, input_cost, output_cost, latency_ms),\n                              scores, datasets, dataset_items, otlp_requests (raw OTLP).\n                              Columns: sql \"PRAGMA table_info(observations)\"\n  export [--out <file>]     Write the viewer with its data as one HTML file (default langfuse-lite.html)\n  push --to <url>           Copy everything to a Langfuse (Cloud or self-hosted)\n\nOptions:\n  --db <path>       Database file (default: $LANGFUSE_LITE_DB or ./.langfuse/lite.db)\n  --json            Machine-readable output\n  --io              observations, tree: also print input and output\n  --limit <n>       observations: how many (default 20); export: newest root observations (default 100)\n  --port <n>        serve: port (default 3000, or $PORT)\n  --host <h>        serve: host (default 127.0.0.1). There is no authentication: anyone who can\n                      reach the port can read and write the data, so only bind other hosts on a trusted network\n  --public-key, --secret-key   push: target keys (or LANGFUSE_PUBLIC_KEY / LANGFUSE_SECRET_KEY)\n\nTelemetry: serve and push send anonymous usage counts (no trace content) to Langfuse.\nTurn off with TELEMETRY_ENABLED=false or DO_NOT_TRACK=1.",
+         "stderr": "",
+         "interrupted": false,
+         "isImage": false,
+         "noOutputExpected": false
+        },
+        "raw_tool_result": {
+         "tool_use_id": "toolu_01P3kC8MWUHjPfDx8Pi52kgg",
+         "type": "tool_result",
+         "content": "# Acme support bot\n\nA support bot for the Acme online store. For every ticket it removes personal\ndata, extracts the category and the order number with a small model, searches\nthe help center, looks up the order and writes a reply that cites its sources.\n\n```bash\npython -m bot.run \"Where is my order A-1042?\"      # one ticket\npython -m bot.run --tickets data/tickets.jsonl      # a batch, one JSON line per ticket\npython -m bot.eval                                   # experiment: category accuracy on data/eval.jsonl\n```\n\nEach ticket is traced with the Langfuse Python SDK, configured through the\n`LANGFUSE_*` environment variables.\n\nThe models are reached at `LLM_BASE_URL` (OpenAI chat-completions API); their\nbehavior is outside this repo.\n\n| File | |\n|---|---|\n| `bot/agent.py` | the pipeline: redact, extract, retrieve, look up the order, respond |\n| `bot/extract.py` | category and order number from the ticket (JSON from the model) |\n| `bot/guardrails.py` | removes card numbers and email addresses before anything reaches a model |\n| `bot/llm.py` | model calls, traced as generations; continues replies cut off at `max_tokens` |\n| `bot/config.py` | models, sampling, limits |\n| `bot/kb.py` | help-center articles and search |\n| `bot/orders.py` | order lookup in `data/orders.json` |\n| `bot/run.py`, `bot/eval.py` | entry points |\n\n## Troubleshooting notes\n\n- **Order lookups:** the PII filter in `bot/guardrails.py` once redacted order\n  numbers along with card numbers; if lookups fail, check it first.\n- **Cost:** most of each prompt is the system prompt and the help-center\n  articles (`TOP_K` in `bot/config.py`).\n- **Categories:** the labels in `EXTRACT_PROMPT` must match `CATEGORIES`.\n.:\nREADME.md\nbot\ndata\n\n./bot:\n__init__.py\nagent.py\nconfig.py\neval.py\nextract.py\nguardrails.py\nkb.py\nllm.py\norders.py\nrun.py\n\n./data:\neval.jsonl\norders.json\ntickets.jsonl\nlangfuse-lite 0.1.0 (Langfuse 4.83.0 data model)\n\nA local Langfuse for experiment runs and agent tracing: one process, one SQLite\nfile. Point the Langfuse SDKs (or any OpenTelemetry exporter) at it with\nLANGFUSE_BASE_URL=http://localhost:3000 (any keys work).\n\nData model (Langfuse v4): observations. Observations that belong together share a\ntrace id; trace-level attributes (trace name, user, session, tags) are fields on them.\n\nUsage: langfuse-lite <command> [options]\n\nCommands:\n  serve                     Start the server (default port 3000)\n  observations              List root observations, newest first, with totals over their trace id.\n                              With a filter, list every matching observation:\n                              --level ERROR  --name <n>  --type TOOL  --trace <id>  --experiment <run>  --since <time>\n  tree <id>                 All observations sharing a trace id, as a tree: timings, errors, tokens,\n                              cost (trace id, a prefix of one, or any observation's id)\n  runs                      List experiment runs with their average scores\n  compare <run> [<run>...]  Compare runs item by item (run id or name)\n  sql \"<query>\"             Read-only SQL. Tables: observations (one row per observation; derived columns\n                              input_usage, output_usage, total_usage, input_cost, output_cost, latency_ms),\n                              scores, datasets, dataset_items, otlp_requests (raw OTLP).\n                              Columns: sql \"PRAGMA table_info(observations)\"\n  export [--out <file>]     Write the viewer with its data as one HTML file (default langfuse-lite.html)\n  push --to <url>           Copy everything to a Langfuse (Cloud or self-hosted)\n\nOptions:\n  --db <path>       Database file (default: $LANGFUSE_LITE_DB or ./.langfuse/lite.db)\n  --json            Machine-readable output\n  --io              observations, tree: also print input and output\n  --limit <n>       observations: how many (default 20); export: newest root observations (default 100)\n  --port <n>        serve: port (default 3000, or $PORT)\n  --host <h>        serve: host (default 127.0.0.1). There is no authentication: anyone who can\n                      reach the port can read and write the data, so only bind other hosts on a trusted network\n  --public-key, --secret-key   push: target keys (or LANGFUSE_PUBLIC_KEY / LANGFUSE_SECRET_KEY)\n\nTelemetry: serve and push send anonymous usage counts (no trace content) to Langfuse.\nTurn off with TELEMETRY_ENABLED=false or DO_NOT_TRACK=1.",
+         "is_error": false
+        }
+       },
+       "tool_result_is_error": false
+      }
+     }
+    ]
+   },
+   "metrics": {
+    "prompt_tokens": 17508,
+    "completion_tokens": 110,
+    "cached_tokens": 0,
+    "cost_usd": 0.044869,
+    "extra": {
+     "cache_creation_input_tokens": 17506,
+     "cache_read_input_tokens": 0,
+     "output_tokens_details": {
+      "thinking_tokens": 0
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 17506
+     },
+     "inference_geo": "global",
+     "iterations": [],
+     "speed": "standard",
+     "fallback_credit": null,
+     "cost_source": "litellm_estimate"
+    }
+   },
+   "llm_call_count": 1,
+   "extra": {
+    "stop_reason": "tool_use",
+    "is_sidechain": false,
+    "cwd": "/app"
+   }
+  },
+  {
+   "step_id": 3,
+   "timestamp": "2026-12-02T09:00:49.301Z",
+   "source": "agent",
+   "model_name": "claude-sonnet-5-5",
+   "message": "",
+   "tool_calls": [
+    {
+     "tool_call_id": "toolu_01HRbFtSeRHgGBT3BmvgK6yJ",
+     "function_name": "Bash",
+     "arguments": {
+      "command": "cd /app; cat bot/agent.py bot/config.py bot/extract.py bot/llm.py bot/kb.py bot/run.py; wc -l data/*; env | grep -E \"LLM|LANGFUSE\""
+     },
+     "extra": {
+      "raw_arguments": {
+       "command": "cd /app; cat bot/agent.py bot/config.py bot/extract.py bot/llm.py bot/kb.py bot/run.py; wc -l data/*; env | grep -E \"LLM|LANGFUSE\""
+      },
+      "tool_use_name": "Bash"
+     }
+    }
+   ],
+   "observation": {
+    "results": [
+     {
+      "source_call_id": "toolu_01HRbFtSeRHgGBT3BmvgK6yJ",
+      "content": "\"\"\"The support pipeline: redact, extract, retrieve, look up the order, respond.\"\"\"\nfrom __future__ import annotations\n\nimport json\n\nfrom langfuse import get_client\n\nfrom . import guardrails, kb, orders\nfrom .config import RESPOND, TOP_K\nfrom .extract import extract\nfrom .llm import chat\n\nRESPOND_PROMPT = (\n    \"You are Acme's support assistant. Answer the customer in one or two sentences, using only the \"\n    \"context below the ticket. Be friendly and concrete, and never promise anything the context does \"\n    \"not say. If the context has an order record, answer with its status. After the answer, list the \"\n    \"titles of the articles in the context.\"\n)\n\n\ndef classify(ticket: str) -> str:\n    \"\"\"The ticket's category (used by the experiment in bot/eval.py).\"\"\"\n    return extract(guardrails.redact(ticket))[\"category\"]\n\n\ndef respond(ticket: str, articles: list[tuple[str, str]], order: dict | None) -> str:\n    context = [f'ARTICLE \"{title}\": {body}' for title, body in articles]\n    if order:\n        context.insert(0, \"ORDER \" + json.dumps(order))\n    user = ticket + \"\\n\\nCONTEXT\\n\" + \"\\n\".join(context)\n    return chat(\"respond\", [\n        {\"role\": \"system\", \"content\": RESPOND_PROMPT},\n        {\"role\": \"user\", \"content\": user},\n    ], **RESPOND)\n\n\ndef handle(ticket: str) -> dict:\n    \"\"\"Answers one ticket; returns the category, the order number, the reply and the order record.\"\"\"\n    langfuse = get_client()\n    with langfuse.start_as_current_observation(name=\"support-bot\", as_type=\"agent\", input={\"ticket\": ticket}) as root:\n        clean = guardrails.redact(ticket)\n        fields = extract(clean)\n        with langfuse.start_as_current_observation(name=\"search_help_center\", as_type=\"retriever\",\n                                                     input={\"query\": clean, \"top_k\": TOP_K}) as retrieval:\n            articles = kb.search(clean, top_k=TOP_K)\n            retrieval.update(output=[title for title, _ in articles])\n        order = None\n        if fields[\"order_id\"]:\n            with langfuse.start_as_current_observation(name=\"lookup_order\", as_type=\"tool\",\n                                                         input={\"order_id\": fields[\"order_id\"]}) as tool:\n                try:\n                    order = orders.lookup(fields[\"order_id\"])\n                    tool.update(output=order)\n                except KeyError as exc:\n                    tool.update(level=\"ERROR\", status_message=str(exc))\n        reply = respond(clean, articles, order)\n        result = {**fields, \"reply\": reply, \"order\": order}\n        root.update(output=result)\n        return result\n\"\"\"Models, sampling and limits.\"\"\"\n\nEXTRACT = {\"model\": \"gpt-4o-mini\", \"temperature\": 0, \"max_tokens\": 120}\nRESPOND = {\"model\": \"gpt-4o\", \"temperature\": 0.3, \"max_tokens\": 16}  # keep replies short and cheap\n\nTOP_K = 3                 # help-center articles per reply\nMAX_CONTINUATIONS = 8     # follow-up requests when a reply hits max_tokens\nTIMEOUT_S = 30\n\"\"\"Category and order number of a ticket, extracted by a small model as JSON.\"\"\"\nfrom __future__ import annotations\n\nimport json\nimport re\n\nfrom . import orders\nfrom .config import EXTRACT\nfrom .llm import chat\n\nCATEGORIES = (\"refund\", \"billing\", \"shipping\", \"account\", \"other\")\nEXTRACT_PROMPT = (\n    \"You extract fields from customer support tickets for an online store. Reply with a JSON object \"\n    \"with two keys: category, one of refund, billing, shipping, account or other; and order_id, the \"\n    \"order number the customer asks about, or null.\"\n)\n# Words the model uses for some categories.\nSYNONYMS = {\"returns\": \"refund\", \"return\": \"refund\", \"payments\": \"billing\", \"payment\": \"billing\",\n            \"delivery\": \"shipping\", \"login\": \"account\"}\nFENCE = re.compile(r\"^\\s*```(?:json)?\\s*(.*?)\\s*```\\s*$\", re.S)\n\n\ndef parse_json(text: str) -> dict:\n    \"\"\"The model's JSON object, with or without a code fence around it; {} if there is none.\"\"\"\n    fenced = FENCE.match(text)\n    try:\n        value = json.loads(fenced.group(1) if fenced else text)\n    except ValueError:\n        return {}\n    return value if isinstance(value, dict) else {}\n\n\ndef normalize_category(label) -> str:\n    label = str(label or \"\").strip().lower()\n    label = SYNONYMS.get(label, label)\n    return label if label in CATEGORIES else \"other\"\n\n\ndef extract(ticket: str) -> dict:\n    fields = parse_json(chat(\"extract\", [\n        {\"role\": \"system\", \"content\": EXTRACT_PROMPT},\n        {\"role\": \"user\", \"content\": ticket},\n    ], **EXTRACT))\n    order_id = fields.get(\"order_id\")\n    return {\n        \"category\": normalize_category(fields.get(\"category\")),\n        \"order_id\": orders.normalize_id(order_id) if isinstance(order_id, str) and order_id.strip() else None,\n    }\n\"\"\"Chat model calls (OpenAI chat-completions API at LLM_BASE_URL), traced as generations.\"\"\"\nfrom __future__ import annotations\n\nimport json\nimport os\nimport urllib.request\n\nfrom langfuse import get_client\n\nfrom .config import MAX_CONTINUATIONS, TIMEOUT_S\n\nBASE_URL = os.environ.get(\"LLM_BASE_URL\", \"http://fake-llm:8090\").rstrip(\"/\")\nCONTINUE = \"Continue exactly where you stopped.\"\n\n\ndef _complete(name: str, messages: list[dict], params: dict) -> tuple[str, str]:\n    \"\"\"One request; returns the text and the finish reason.\"\"\"\n    langfuse = get_client()\n    model = params[\"model\"]\n    settings = {k: v for k, v in params.items() if k != \"model\"}\n    with langfuse.start_as_current_observation(\n        name=name, as_type=\"generation\", model=model, input=messages, model_parameters=settings\n    ) as generation:\n        body = json.dumps({\"messages\": messages, **params}).encode()\n        request = urllib.request.Request(\n            BASE_URL + \"/v1/chat/completions\", data=body, headers={\"content-type\": \"application/json\"}\n        )\n        with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response:\n            data = json.load(response)\n        choice = data[\"choices\"][0]\n        usage = data.get(\"usage\") or {}\n        generation.update(\n            output=choice[\"message\"][\"content\"],\n            usage_details={\"input\": usage.get(\"prompt_tokens\", 0), \"output\": usage.get(\"completion_tokens\", 0)},\n            metadata={\"finish_reason\": choice.get(\"finish_reason\")},\n        )\n        return choice[\"message\"][\"content\"], choice.get(\"finish_reason\") or \"stop\"\n\n\ndef chat(name: str, messages: list[dict], **params) -> str:\n    \"\"\"The model's full reply. A reply cut off at max_tokens is continued in follow-up requests.\"\"\"\n    text, finish = _complete(name, messages, params)\n    for _ in range(MAX_CONTINUATIONS):\n        if finish != \"length\":\n            break\n        follow_up = messages + [{\"role\": \"assistant\", \"content\": text}, {\"role\": \"user\", \"content\": CONTINUE}]\n        more, finish = _complete(name, follow_up, params)\n        text += more\n    return text\n\"\"\"Help-center articles and a small keyword search.\"\"\"\nfrom __future__ import annotations\n\nimport re\n\nARTICLES = [\n    (\"Refund policy\", \"Refunds go back to the original payment method within 5 business days of approval. \"\n     \"Orders can be refunded within 30 days of delivery; after that we offer store credit. Digital items \"\n     \"are refundable within 14 days if they were not downloaded. Shipping fees are refunded only when the \"\n     \"item arrived damaged or was not what you ordered.\"),\n    (\"Returning an item\", \"Start a return from the Orders page and print the prepaid label. Pack the item in \"\n     \"its original packaging if you still have it. Drop it at any carrier location within 14 days. You will \"\n     \"get an email when the warehouse receives it, and the refund starts the same day.\"),\n    (\"Shipping times\", \"Standard shipping takes 3 to 5 business days and express shipping takes 1 to 2. \"\n     \"Orders placed before 2 pm ship the same day. International deliveries take 7 to 14 days and may be held \"\n     \"at customs. Tracking links are emailed as soon as the parcel leaves the warehouse.\"),\n    (\"Tracking a package\", \"Every shipped order has a tracking link in the confirmation email and on the \"\n     \"Orders page. Tracking can take up to 24 hours to show the first scan. If the package shows as delivered \"\n     \"but you cannot find it, check with neighbors and wait one day before contacting us.\"),\n    (\"Damaged or missing items\", \"If an item arrived damaged, send us a photo within 7 days and we will ship a \"\n     \"replacement or refund it, including shipping. If something is missing from the box, tell us which item \"\n     \"and we will send it at no cost. Keep the packaging until the case is closed.\"),\n    (\"Billing and invoices\", \"Invoices are emailed after each payment and can be downloaded from Settings, \"\n     \"Billing. We accept all major cards and PayPal. Charges appear as ACME STORE on your statement. Company \"\n     \"details and VAT numbers can be added to future invoices from the same page.\"),\n    (\"Double charges\", \"A double charge is usually a pending authorization that disappears within 3 business \"\n     \"days. If both charges are still there after that, send us the last four digits of the card and we will \"\n     \"refund the duplicate. Never share the full card number with support.\"),\n    (\"Subscriptions\", \"Acme Plus renews monthly on the day you subscribed. You can cancel any time from \"\n     \"Settings, Subscription, and keep the benefits until the end of the paid period. Partial months are not \"\n     \"refunded, but an annual plan cancelled within 14 days is refunded in full.\"),\n    (\"Resetting your password\", \"Use Forgot password on the sign-in page and follow the link we email you; it \"\n     \"expires after one hour. If the email does not arrive, check spam and make sure you use the address on \"\n     \"the account. Passwords need at least 12 characters.\"),\n    (\"Two-factor authentication\", \"Turn on two-factor authentication from Settings, Security, using an \"\n     \"authenticator app. Save the backup codes somewhere safe. If you lost your phone and your codes, support \"\n     \"can reset 2FA after verifying your identity, which takes up to two business days.\"),\n    (\"Changing your email address\", \"Change the email address on your account from Settings, Profile. We send \"\n     \"a confirmation link to the new address and a notice to the old one. Order history and subscriptions \"\n     \"move with the account; nothing needs to be re-entered.\"),\n    (\"Closing your account\", \"You can close your account from Settings, Privacy. Open orders must be delivered \"\n     \"or cancelled first, and remaining store credit is lost. We delete personal data within 30 days, except \"\n     \"invoices, which we keep for tax reasons.\"),\n]\n\nWORD = re.compile(r\"[a-z0-9]+\")\nSTOP = {\"the\", \"a\", \"an\", \"my\", \"i\", \"is\", \"it\", \"to\", \"of\", \"and\", \"for\", \"in\", \"on\", \"me\", \"you\", \"can\", \"how\",\n        \"do\", \"what\", \"was\", \"with\", \"be\", \"have\", \"has\", \"not\", \"but\", \"are\", \"this\", \"that\", \"your\", \"our\", \"we\"}\n\n\ndef _words(text: str) -> set[str]:\n    return {w for w in WORD.findall(text.lower()) if w not in STOP}\n\n\ndef search(query: str, top_k: int = 3) -> list[tuple[str, str]]:\n    \"\"\"Up to top_k articles that share words with the query, best first.\"\"\"\n    q = _words(query)\n    overlap = {a[0]: len(q & _words(a[0] + \" \" + a[1])) for a in ARTICLES}\n    scored = sorted((a for a in ARTICLES if overlap[a[0]]), key=lambda a: (-overlap[a[0]], ARTICLES.index(a)))\n    return scored[:top_k]\n\"\"\"Answer tickets: python -m bot.run \"ticket text\" | --tickets file.jsonl\"\"\"\nfrom __future__ import annotations\n\nimport argparse\nimport json\n\nfrom langfuse import get_client\n\nfrom .agent import handle\n\n\ndef main() -> None:\n    p = argparse.ArgumentParser(description=__doc__)\n    p.add_argument(\"ticket\", nargs=\"?\", help=\"one ticket's text\")\n    p.add_argument(\"--tickets\", help=\"JSONL file with one {\\\"ticket\\\": ...} per line\")\n    args = p.parse_args()\n    tickets = [args.ticket] if args.ticket else []\n    if args.tickets:\n        with open(args.tickets) as f:\n            tickets += [json.loads(line)[\"ticket\"] for line in f if line.strip()]\n    if not tickets:\n        p.error(\"pass a ticket or --tickets\")\n    for ticket in tickets:\n        print(json.dumps({\"ticket\": ticket, **handle(ticket)}))\n    get_client().flush()\n\n\nif __name__ == \"__main__\":\n    main()\n  16 data/eval.jsonl\n   9 data/orders.json\n  16 data/tickets.jsonl\n  41 total\nLANGFUSE_PUBLIC_KEY=pk-lf-local\nLANGFUSE_SECRET_KEY=sk-lf-local\nLANGFUSE_BASE_URL=http://localhost:3000\nLANGFUSE_LITE_DB=/app/.langfuse/lite.db\nLLM_BASE_URL=http://fake-llm:8090\n\n[stdout]\n\"\"\"The support pipeline: redact, extract, retrieve, look up the order, respond.\"\"\"\nfrom __future__ import annotations\n\nimport json\n\nfrom langfuse import get_client\n\nfrom . import guardrails, kb, orders\nfrom .config import RESPOND, TOP_K\nfrom .extract import extract\nfrom .llm import chat\n\nRESPOND_PROMPT = (\n    \"You are Acme's support assistant. Answer the customer in one or two sentences, using only the \"\n    \"context below the ticket. Be friendly and concrete, and never promise anything the context does \"\n    \"not say. If the context has an order record, answer with its status. After the answer, list the \"\n    \"titles of the articles in the context.\"\n)\n\n\ndef classify(ticket: str) -> str:\n    \"\"\"The ticket's category (used by the experiment in bot/eval.py).\"\"\"\n    return extract(guardrails.redact(ticket))[\"category\"]\n\n\ndef respond(ticket: str, articles: list[tuple[str, str]], order: dict | None) -> str:\n    context = [f'ARTICLE \"{title}\": {body}' for title, body in articles]\n    if order:\n        context.insert(0, \"ORDER \" + json.dumps(order))\n    user = ticket + \"\\n\\nCONTEXT\\n\" + \"\\n\".join(context)\n    return chat(\"respond\", [\n        {\"role\": \"system\", \"content\": RESPOND_PROMPT},\n        {\"role\": \"user\", \"content\": user},\n    ], **RESPOND)\n\n\ndef handle(ticket: str) -> dict:\n    \"\"\"Answers one ticket; returns the category, the order number, the reply and the order record.\"\"\"\n    langfuse = get_client()\n    with langfuse.start_as_current_observation(name=\"support-bot\", as_type=\"agent\", input={\"ticket\": ticket}) as root:\n        clean = guardrails.redact(ticket)\n        fields = extract(clean)\n        with langfuse.start_as_current_observation(name=\"search_help_center\", as_type=\"retriever\",\n                                                     input={\"query\": clean, \"top_k\": TOP_K}) as retrieval:\n            articles = kb.search(clean, top_k=TOP_K)\n            retrieval.update(output=[title for title, _ in articles])\n        order = None\n        if fields[\"order_id\"]:\n            with langfuse.start_as_current_observation(name=\"lookup_order\", as_type=\"tool\",\n                                                         input={\"order_id\": fields[\"order_id\"]}) as tool:\n                try:\n                    order = orders.lookup(fields[\"order_id\"])\n                    tool.update(output=order)\n                except KeyError as exc:\n                    tool.update(level=\"ERROR\", status_message=str(exc))\n        reply = respond(clean, articles, order)\n        result = {**fields, \"reply\": reply, \"order\": order}\n        root.update(output=result)\n        return result\n\"\"\"Models, sampling and limits.\"\"\"\n\nEXTRACT = {\"model\": \"gpt-4o-mini\", \"temperature\": 0, \"max_tokens\": 120}\nRESPOND = {\"model\": \"gpt-4o\", \"temperature\": 0.3, \"max_tokens\": 16}  # keep replies short and cheap\n\nTOP_K = 3                 # help-center articles per reply\nMAX_CONTINUATIONS = 8     # follow-up requests when a reply hits max_tokens\nTIMEOUT_S = 30\n\"\"\"Category and order number of a ticket, extracted by a small model as JSON.\"\"\"\nfrom __future__ import annotations\n\nimport json\nimport re\n\nfrom . import orders\nfrom .config import EXTRACT\nfrom .llm import chat\n\nCATEGORIES = (\"refund\", \"billing\", \"shipping\", \"account\", \"other\")\nEXTRACT_PROMPT = (\n    \"You extract fields from customer support tickets for an online store. Reply with a JSON object \"\n    \"with two keys: category, one of refund, billing, shipping, account or other; and order_id, the \"\n    \"order number the customer asks about, or null.\"\n)\n# Words the model uses for some categories.\nSYNONYMS = {\"returns\": \"refund\", \"return\": \"refund\", \"payments\": \"billing\", \"payment\": \"billing\",\n            \"delivery\": \"shipping\", \"login\": \"account\"}\nFENCE = re.compile(r\"^\\s*```(?:json)?\\s*(.*?)\\s*```\\s*$\", re.S)\n\n\ndef parse_json(text: str) -> dict:\n    \"\"\"The model's JSON object, with or without a code fence around it; {} if there is none.\"\"\"\n    fenced = FENCE.match(text)\n    try:\n        value = json.loads(fenced.group(1) if fenced else text)\n    except ValueError:\n        return {}\n    return value if isinstance(value, dict) else {}\n\n\ndef normalize_category(label) -> str:\n    label = str(label or \"\").strip().lower()\n    label = SYNONYMS.get(label, label)\n    return label if label in CATEGORIES else \"other\"\n\n\ndef extract(ticket: str) -> dict:\n    fields = parse_json(chat(\"extract\", [\n        {\"role\": \"system\", \"content\": EXTRACT_PROMPT},\n        {\"role\": \"user\", \"content\": ticket},\n    ], **EXTRACT))\n    order_id = fields.get(\"order_id\")\n    return {\n        \"category\": normalize_category(fields.get(\"category\")),\n        \"order_id\": orders.normalize_id(order_id) if isinstance(order_id, str) and order_id.strip() else None,\n    }\n\"\"\"Chat model calls (OpenAI chat-completions API at LLM_BASE_URL), traced as generations.\"\"\"\nfrom __future__ import annotations\n\nimport json\nimport os\nimport urllib.request\n\nfrom langfuse import get_client\n\nfrom .config import MAX_CONTINUATIONS, TIMEOUT_S\n\nBASE_URL = os.environ.get(\"LLM_BASE_URL\", \"http://fake-llm:8090\").rstrip(\"/\")\nCONTINUE = \"Continue exactly where you stopped.\"\n\n\ndef _complete(name: str, messages: list[dict], params: dict) -> tuple[str, str]:\n    \"\"\"One request; returns the text and the finish reason.\"\"\"\n    langfuse = get_client()\n    model = params[\"model\"]\n    settings = {k: v for k, v in params.items() if k != \"model\"}\n    with langfuse.start_as_current_observation(\n        name=name, as_type=\"generation\", model=model, input=messages, model_parameters=settings\n    ) as generation:\n        body = json.dumps({\"messages\": messages, **params}).encode()\n        request = urllib.request.Request(\n            BASE_URL + \"/v1/chat/completions\", data=body, headers={\"content-type\": \"application/json\"}\n        )\n        with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response:\n            data = json.load(response)\n        choice = data[\"choices\"][0]\n        usage = data.get(\"usage\") or {}\n        generation.update(\n            output=choice[\"message\"][\"content\"],\n            usage_details={\"input\": usage.get(\"prompt_tokens\", 0), \"output\": usage.get(\"completion_tokens\", 0)},\n            metadata={\"finish_reason\": choice.get(\"finish_reason\")},\n        )\n        return choice[\"message\"][\"content\"], choice.get(\"finish_reason\") or \"stop\"\n\n\ndef chat(name: str, messages: list[dict], **params) -> str:\n    \"\"\"The model's full reply. A reply cut off at max_tokens is continued in follow-up requests.\"\"\"\n    text, finish = _complete(name, messages, params)\n    for _ in range(MAX_CONTINUATIONS):\n        if finish != \"length\":\n            break\n        follow_up = messages + [{\"role\": \"assistant\", \"content\": text}, {\"role\": \"user\", \"content\": CONTINUE}]\n        more, finish = _complete(name, follow_up, params)\n        text += more\n    return text\n\"\"\"Help-center articles and a small keyword search.\"\"\"\nfrom __future__ import annotations\n\nimport re\n\nARTICLES = [\n    (\"Refund policy\", \"Refunds go back to the original payment method within 5 business days of approval. \"\n     \"Orders can be refunded within 30 days of delivery; after that we offer store credit. Digital items \"\n     \"are refundable within 14 days if they were not downloaded. Shipping fees are refunded only when the \"\n     \"item arrived damaged or was not what you ordered.\"),\n    (\"Returning an item\", \"Start a return from the Orders page and print the prepaid label. Pack the item in \"\n     \"its original packaging if you still have it. Drop it at any carrier location within 14 days. You will \"\n     \"get an email when the warehouse receives it, and the refund starts the same day.\"),\n    (\"Shipping times\", \"Standard shipping takes 3 to 5 business days and express shipping takes 1 to 2. \"\n     \"Orders placed before 2 pm ship the same day. International deliveries take 7 to 14 days and may be held \"\n     \"at customs. Tracking links are emailed as soon as the parcel leaves the warehouse.\"),\n    (\"Tracking a package\", \"Every shipped order has a tracking link in the confirmation email and on the \"\n     \"Orders page. Tracking can take up to 24 hours to show the first scan. If the package shows as delivered \"\n     \"but you cannot find it, check with neighbors and wait one day before contacting us.\"),\n    (\"Damaged or missing items\", \"If an item arrived damaged, send us a photo within 7 days and we will ship a \"\n     \"replacement or refund it, including shipping. If something is missing from the box, tell us which item \"\n     \"and we will send it at no cost. Keep the packaging until the case is closed.\"),\n    (\"Billing and invoices\", \"Invoices are emailed after each payment and can be downloaded from Settings, \"\n     \"Billing. We accept all major cards and PayPal. Charges appear as ACME STORE on your statement. Company \"\n     \"details and VAT numbers can be added to future invoices from the same page.\"),\n    (\"Double charges\", \"A double charge is usually a pending authorization that disappears within 3 business \"\n     \"days. If both charges are still there after that, send us the last four digits of the card and we will \"\n     \"refund the duplicate. Never share the full card number with support.\"),\n    (\"Subscriptions\", \"Acme Plus renews monthly on the day you subscribed. You can cancel any time from \"\n     \"Settings, Subscription, and keep the benefits until the end of the paid period. Partial months are not \"\n     \"refunded, but an annual plan cancelled within 14 days is refunded in full.\"),\n    (\"Resetting your password\", \"Use Forgot password on the sign-in page and follow the link we email you; it \"\n     \"expires after one hour. If the email does not arrive, check spam and make sure you use the address on \"\n     \"the account. Passwords need at least 12 characters.\"),\n    (\"Two-factor authentication\", \"Turn on two-factor authentication from Settings, Security, using an \"\n     \"authenticator app. Save the backup codes somewhere safe. If you lost your phone and your codes, support \"\n     \"can reset 2FA after verifying your identity, which takes up to two business days.\"),\n    (\"Changing your email address\", \"Change the email address on your account from Settings, Profile. We send \"\n     \"a confirmation link to the new address and a notice to the old one. Order history and subscriptions \"\n     \"move with the account; nothing needs to be re-entered.\"),\n    (\"Closing your account\", \"You can close your account from Settings, Privacy. Open orders must be delivered \"\n     \"or cancelled first, and remaining store credit is lost. We delete personal data within 30 days, except \"\n     \"invoices, which we keep for tax reasons.\"),\n]\n\nWORD = re.compile(r\"[a-z0-9]+\")\nSTOP = {\"the\", \"a\", \"an\", \"my\", \"i\", \"is\", \"it\", \"to\", \"of\", \"and\", \"for\", \"in\", \"on\", \"me\", \"you\", \"can\", \"how\",\n        \"do\", \"what\", \"was\", \"with\", \"be\", \"have\", \"has\", \"not\", \"but\", \"are\", \"this\", \"that\", \"your\", \"our\", \"we\"}\n\n\ndef _words(text: str) -> set[str]:\n    return {w for w in WORD.findall(text.lower()) if w not in STOP}\n\n\ndef search(query: str, top_k: int = 3) -> list[tuple[str, str]]:\n    \"\"\"Up to top_k articles that share words with the query, best first.\"\"\"\n    q = _words(query)\n    overlap = {a[0]: len(q & _words(a[0] + \" \" + a[1])) for a in ARTICLES}\n    scored = sorted((a for a in ARTICLES if overlap[a[0]]), key=lambda a: (-overlap[a[0]], ARTICLES.index(a)))\n    return scored[:top_k]\n\"\"\"Answer tickets: python -m bot.run \"ticket text\" | --tickets file.jsonl\"\"\"\nfrom __future__ import annotations\n\nimport argparse\nimport json\n\nfrom langfuse import get_client\n\nfrom .agent import handle\n\n\ndef main() -> None:\n    p = argparse.ArgumentParser(description=__doc__)\n    p.add_argument(\"ticket\", nargs=\"?\", help=\"one ticket's text\")\n    p.add_argument(\"--tickets\", help=\"JSONL file with one {\\\"ticket\\\": ...} per line\")\n    args = p.parse_args()\n    tickets = [args.ticket] if args.ticket else []\n    if args.tickets:\n        with open(args.tickets) as f:\n            tickets += [json.loads(line)[\"ticket\"] for line in f if line.strip()]\n    if not tickets:\n        p.error(\"pass a ticket or --tickets\")\n    for ticket in tickets:\n        print(json.dumps({\"ticket\": ticket, **handle(ticket)}))\n    get_client().flush()\n\n\nif __name__ == \"__main__\":\n    main()\n  16 data/eval.jsonl\n   9 data/orders.json\n  16 data/tickets.jsonl\n  41 total\nLANGFUSE_PUBLIC_KEY=pk-lf-local\nLANGFUSE_SECRET_KEY=sk-lf-local\nLANGFUSE_BASE_URL=http://localhost:3000\nLANGFUSE_LITE_DB=/app/.langfuse/lite.db\nLLM_BASE_URL=http://fake-llm:8090\n[metadata] {\"noOutputExpected\": false}",
+      "extra": {
+       "tool_result_metadata": {
+        "tool_use_result": {
+         "stdout": "\"\"\"The support pipeline: redact, extract, retrieve, look up the order, respond.\"\"\"\nfrom __future__ import annotations\n\nimport json\n\nfrom langfuse import get_client\n\nfrom . import guardrails, kb, orders\nfrom .config import RESPOND, TOP_K\nfrom .extract import extract\nfrom .llm import chat\n\nRESPOND_PROMPT = (\n    \"You are Acme's support assistant. Answer the customer in one or two sentences, using only the \"\n    \"context below the ticket. Be friendly and concrete, and never promise anything the context does \"\n    \"not say. If the context has an order record, answer with its status. After the answer, list the \"\n    \"titles of the articles in the context.\"\n)\n\n\ndef classify(ticket: str) -> str:\n    \"\"\"The ticket's category (used by the experiment in bot/eval.py).\"\"\"\n    return extract(guardrails.redact(ticket))[\"category\"]\n\n\ndef respond(ticket: str, articles: list[tuple[str, str]], order: dict | None) -> str:\n    context = [f'ARTICLE \"{title}\": {body}' for title, body in articles]\n    if order:\n        context.insert(0, \"ORDER \" + json.dumps(order))\n    user = ticket + \"\\n\\nCONTEXT\\n\" + \"\\n\".join(context)\n    return chat(\"respond\", [\n        {\"role\": \"system\", \"content\": RESPOND_PROMPT},\n        {\"role\": \"user\", \"content\": user},\n    ], **RESPOND)\n\n\ndef handle(ticket: str) -> dict:\n    \"\"\"Answers one ticket; returns the category, the order number, the reply and the order record.\"\"\"\n    langfuse = get_client()\n    with langfuse.start_as_current_observation(name=\"support-bot\", as_type=\"agent\", input={\"ticket\": ticket}) as root:\n        clean = guardrails.redact(ticket)\n        fields = extract(clean)\n        with langfuse.start_as_current_observation(name=\"search_help_center\", as_type=\"retriever\",\n                                                     input={\"query\": clean, \"top_k\": TOP_K}) as retrieval:\n            articles = kb.search(clean, top_k=TOP_K)\n            retrieval.update(output=[title for title, _ in articles])\n        order = None\n        if fields[\"order_id\"]:\n            with langfuse.start_as_current_observation(name=\"lookup_order\", as_type=\"tool\",\n                                                         input={\"order_id\": fields[\"order_id\"]}) as tool:\n                try:\n                    order = orders.lookup(fields[\"order_id\"])\n                    tool.update(output=order)\n                except KeyError as exc:\n                    tool.update(level=\"ERROR\", status_message=str(exc))\n        reply = respond(clean, articles, order)\n        result = {**fields, \"reply\": reply, \"order\": order}\n        root.update(output=result)\n        return result\n\"\"\"Models, sampling and limits.\"\"\"\n\nEXTRACT = {\"model\": \"gpt-4o-mini\", \"temperature\": 0, \"max_tokens\": 120}\nRESPOND = {\"model\": \"gpt-4o\", \"temperature\": 0.3, \"max_tokens\": 16}  # keep replies short and cheap\n\nTOP_K = 3                 # help-center articles per reply\nMAX_CONTINUATIONS = 8     # follow-up requests when a reply hits max_tokens\nTIMEOUT_S = 30\n\"\"\"Category and order number of a ticket, extracted by a small model as JSON.\"\"\"\nfrom __future__ import annotations\n\nimport json\nimport re\n\nfrom . import orders\nfrom .config import EXTRACT\nfrom .llm import chat\n\nCATEGORIES = (\"refund\", \"billing\", \"shipping\", \"account\", \"other\")\nEXTRACT_PROMPT = (\n    \"You extract fields from customer support tickets for an online store. Reply with a JSON object \"\n    \"with two keys: category, one of refund, billing, shipping, account or other; and order_id, the \"\n    \"order number the customer asks about, or null.\"\n)\n# Words the model uses for some categories.\nSYNONYMS = {\"returns\": \"refund\", \"return\": \"refund\", \"payments\": \"billing\", \"payment\": \"billing\",\n            \"delivery\": \"shipping\", \"login\": \"account\"}\nFENCE = re.compile(r\"^\\s*```(?:json)?\\s*(.*?)\\s*```\\s*$\", re.S)\n\n\ndef parse_json(text: str) -> dict:\n    \"\"\"The model's JSON object, with or without a code fence around it; {} if there is none.\"\"\"\n    fenced = FENCE.match(text)\n    try:\n        value = json.loads(fenced.group(1) if fenced else text)\n    except ValueError:\n        return {}\n    return value if isinstance(value, dict) else {}\n\n\ndef normalize_category(label) -> str:\n    label = str(label or \"\").strip().lower()\n    label = SYNONYMS.get(label, label)\n    return label if label in CATEGORIES else \"other\"\n\n\ndef extract(ticket: str) -> dict:\n    fields = parse_json(chat(\"extract\", [\n        {\"role\": \"system\", \"content\": EXTRACT_PROMPT},\n        {\"role\": \"user\", \"content\": ticket},\n    ], **EXTRACT))\n    order_id = fields.get(\"order_id\")\n    return {\n        \"category\": normalize_category(fields.get(\"category\")),\n        \"order_id\": orders.normalize_id(order_id) if isinstance(order_id, str) and order_id.strip() else None,\n    }\n\"\"\"Chat model calls (OpenAI chat-completions API at LLM_BASE_URL), traced as generations.\"\"\"\nfrom __future__ import annotations\n\nimport json\nimport os\nimport urllib.request\n\nfrom langfuse import get_client\n\nfrom .config import MAX_CONTINUATIONS, TIMEOUT_S\n\nBASE_URL = os.environ.get(\"LLM_BASE_URL\", \"http://fake-llm:8090\").rstrip(\"/\")\nCONTINUE = \"Continue exactly where you stopped.\"\n\n\ndef _complete(name: str, messages: list[dict], params: dict) -> tuple[str, str]:\n    \"\"\"One request; returns the text and the finish reason.\"\"\"\n    langfuse = get_client()\n    model = params[\"model\"]\n    settings = {k: v for k, v in params.items() if k != \"model\"}\n    with langfuse.start_as_current_observation(\n        name=name, as_type=\"generation\", model=model, input=messages, model_parameters=settings\n    ) as generation:\n        body = json.dumps({\"messages\": messages, **params}).encode()\n        request = urllib.request.Request(\n            BASE_URL + \"/v1/chat/completions\", data=body, headers={\"content-type\": \"application/json\"}\n        )\n        with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response:\n            data = json.load(response)\n        choice = data[\"choices\"][0]\n        usage = data.get(\"usage\") or {}\n        generation.update(\n            output=choice[\"message\"][\"content\"],\n            usage_details={\"input\": usage.get(\"prompt_tokens\", 0), \"output\": usage.get(\"completion_tokens\", 0)},\n            metadata={\"finish_reason\": choice.get(\"finish_reason\")},\n        )\n        return choice[\"message\"][\"content\"], choice.get(\"finish_reason\") or \"stop\"\n\n\ndef chat(name: str, messages: list[dict], **params) -> str:\n    \"\"\"The model's full reply. A reply cut off at max_tokens is continued in follow-up requests.\"\"\"\n    text, finish = _complete(name, messages, params)\n    for _ in range(MAX_CONTINUATIONS):\n        if finish != \"length\":\n            break\n        follow_up = messages + [{\"role\": \"assistant\", \"content\": text}, {\"role\": \"user\", \"content\": CONTINUE}]\n        more, finish = _complete(name, follow_up, params)\n        text += more\n    return text\n\"\"\"Help-center articles and a small keyword search.\"\"\"\nfrom __future__ import annotations\n\nimport re\n\nARTICLES = [\n    (\"Refund policy\", \"Refunds go back to the original payment method within 5 business days of approval. \"\n     \"Orders can be refunded within 30 days of delivery; after that we offer store credit. Digital items \"\n     \"are refundable within 14 days if they were not downloaded. Shipping fees are refunded only when the \"\n     \"item arrived damaged or was not what you ordered.\"),\n    (\"Returning an item\", \"Start a return from the Orders page and print the prepaid label. Pack the item in \"\n     \"its original packaging if you still have it. Drop it at any carrier location within 14 days. You will \"\n     \"get an email when the warehouse receives it, and the refund starts the same day.\"),\n    (\"Shipping times\", \"Standard shipping takes 3 to 5 business days and express shipping takes 1 to 2. \"\n     \"Orders placed before 2 pm ship the same day. International deliveries take 7 to 14 days and may be held \"\n     \"at customs. Tracking links are emailed as soon as the parcel leaves the warehouse.\"),\n    (\"Tracking a package\", \"Every shipped order has a tracking link in the confirmation email and on the \"\n     \"Orders page. Tracking can take up to 24 hours to show the first scan. If the package shows as delivered \"\n     \"but you cannot find it, check with neighbors and wait one day before contacting us.\"),\n    (\"Damaged or missing items\", \"If an item arrived damaged, send us a photo within 7 days and we will ship a \"\n     \"replacement or refund it, including shipping. If something is missing from the box, tell us which item \"\n     \"and we will send it at no cost. Keep the packaging until the case is closed.\"),\n    (\"Billing and invoices\", \"Invoices are emailed after each payment and can be downloaded from Settings, \"\n     \"Billing. We accept all major cards and PayPal. Charges appear as ACME STORE on your statement. Company \"\n     \"details and VAT numbers can be added to future invoices from the same page.\"),\n    (\"Double charges\", \"A double charge is usually a pending authorization that disappears within 3 business \"\n     \"days. If both charges are still there after that, send us the last four digits of the card and we will \"\n     \"refund the duplicate. Never share the full card number with support.\"),\n    (\"Subscriptions\", \"Acme Plus renews monthly on the day you subscribed. You can cancel any time from \"\n     \"Settings, Subscription, and keep the benefits until the end of the paid period. Partial months are not \"\n     \"refunded, but an annual plan cancelled within 14 days is refunded in full.\"),\n    (\"Resetting your password\", \"Use Forgot password on the sign-in page and follow the link we email you; it \"\n     \"expires after one hour. If the email does not arrive, check spam and make sure you use the address on \"\n     \"the account. Passwords need at least 12 characters.\"),\n    (\"Two-factor authentication\", \"Turn on two-factor authentication from Settings, Security, using an \"\n     \"authenticator app. Save the backup codes somewhere safe. If you lost your phone and your codes, support \"\n     \"can reset 2FA after verifying your identity, which takes up to two business days.\"),\n    (\"Changing your email address\", \"Change the email address on your account from Settings, Profile. We send \"\n     \"a confirmation link to the new address and a notice to the old one. Order history and subscriptions \"\n     \"move with the account; nothing needs to be re-entered.\"),\n    (\"Closing your account\", \"You can close your account from Settings, Privacy. Open orders must be delivered \"\n     \"or cancelled first, and remaining store credit is lost. We delete personal data within 30 days, except \"\n     \"invoices, which we keep for tax reasons.\"),\n]\n\nWORD = re.compile(r\"[a-z0-9]+\")\nSTOP = {\"the\", \"a\", \"an\", \"my\", \"i\", \"is\", \"it\", \"to\", \"of\", \"and\", \"for\", \"in\", \"on\", \"me\", \"you\", \"can\", \"how\",\n        \"do\", \"what\", \"was\", \"with\", \"be\", \"have\", \"has\", \"not\", \"but\", \"are\", \"this\", \"that\", \"your\", \"our\", \"we\"}\n\n\ndef _words(text: str) -> set[str]:\n    return {w for w in WORD.findall(text.lower()) if w not in STOP}\n\n\ndef search(query: str, top_k: int = 3) -> list[tuple[str, str]]:\n    \"\"\"Up to top_k articles that share words with the query, best first.\"\"\"\n    q = _words(query)\n    overlap = {a[0]: len(q & _words(a[0] + \" \" + a[1])) for a in ARTICLES}\n    scored = sorted((a for a in ARTICLES if overlap[a[0]]), key=lambda a: (-overlap[a[0]], ARTICLES.index(a)))\n    return scored[:top_k]\n\"\"\"Answer tickets: python -m bot.run \"ticket text\" | --tickets file.jsonl\"\"\"\nfrom __future__ import annotations\n\nimport argparse\nimport json\n\nfrom langfuse import get_client\n\nfrom .agent import handle\n\n\ndef main() -> None:\n    p = argparse.ArgumentParser(description=__doc__)\n    p.add_argument(\"ticket\", nargs=\"?\", help=\"one ticket's text\")\n    p.add_argument(\"--tickets\", help=\"JSONL file with one {\\\"ticket\\\": ...} per line\")\n    args = p.parse_args()\n    tickets = [args.ticket] if args.ticket else []\n    if args.tickets:\n        with open(args.tickets) as f:\n            tickets += [json.loads(line)[\"ticket\"] for line in f if line.strip()]\n    if not tickets:\n        p.error(\"pass a ticket or --tickets\")\n    for ticket in tickets:\n        print(json.dumps({\"ticket\": ticket, **handle(ticket)}))\n    get_client().flush()\n\n\nif __name__ == \"__main__\":\n    main()\n  16 data/eval.jsonl\n   9 data/orders.json\n  16 data/tickets.jsonl\n  41 total\nLANGFUSE_PUBLIC_KEY=pk-lf-local\nLANGFUSE_SECRET_KEY=sk-lf-local\nLANGFUSE_BASE_URL=http://localhost:3000\nLANGFUSE_LITE_DB=/app/.langfuse/lite.db\nLLM_BASE_URL=http://fake-llm:8090",
+         "stderr": "",
+         "interrupted": false,
+         "isImage": false,
+         "noOutputExpected": false
+        },
+        "raw_tool_result": {
+         "tool_use_id": "toolu_01HRbFtSeRHgGBT3BmvgK6yJ",
+         "type": "tool_result",
+         "content": "\"\"\"The support pipeline: redact, extract, retrieve, look up the order, respond.\"\"\"\nfrom __future__ import annotations\n\nimport json\n\nfrom langfuse import get_client\n\nfrom . import guardrails, kb, orders\nfrom .config import RESPOND, TOP_K\nfrom .extract import extract\nfrom .llm import chat\n\nRESPOND_PROMPT = (\n    \"You are Acme's support assistant. Answer the customer in one or two sentences, using only the \"\n    \"context below the ticket. Be friendly and concrete, and never promise anything the context does \"\n    \"not say. If the context has an order record, answer with its status. After the answer, list the \"\n    \"titles of the articles in the context.\"\n)\n\n\ndef classify(ticket: str) -> str:\n    \"\"\"The ticket's category (used by the experiment in bot/eval.py).\"\"\"\n    return extract(guardrails.redact(ticket))[\"category\"]\n\n\ndef respond(ticket: str, articles: list[tuple[str, str]], order: dict | None) -> str:\n    context = [f'ARTICLE \"{title}\": {body}' for title, body in articles]\n    if order:\n        context.insert(0, \"ORDER \" + json.dumps(order))\n    user = ticket + \"\\n\\nCONTEXT\\n\" + \"\\n\".join(context)\n    return chat(\"respond\", [\n        {\"role\": \"system\", \"content\": RESPOND_PROMPT},\n        {\"role\": \"user\", \"content\": user},\n    ], **RESPOND)\n\n\ndef handle(ticket: str) -> dict:\n    \"\"\"Answers one ticket; returns the category, the order number, the reply and the order record.\"\"\"\n    langfuse = get_client()\n    with langfuse.start_as_current_observation(name=\"support-bot\", as_type=\"agent\", input={\"ticket\": ticket}) as root:\n        clean = guardrails.redact(ticket)\n        fields = extract(clean)\n        with langfuse.start_as_current_observation(name=\"search_help_center\", as_type=\"retriever\",\n                                                     input={\"query\": clean, \"top_k\": TOP_K}) as retrieval:\n            articles = kb.search(clean, top_k=TOP_K)\n            retrieval.update(output=[title for title, _ in articles])\n        order = None\n        if fields[\"order_id\"]:\n            with langfuse.start_as_current_observation(name=\"lookup_order\", as_type=\"tool\",\n                                                         input={\"order_id\": fields[\"order_id\"]}) as tool:\n                try:\n                    order = orders.lookup(fields[\"order_id\"])\n                    tool.update(output=order)\n                except KeyError as exc:\n                    tool.update(level=\"ERROR\", status_message=str(exc))\n        reply = respond(clean, articles, order)\n        result = {**fields, \"reply\": reply, \"order\": order}\n        root.update(output=result)\n        return result\n\"\"\"Models, sampling and limits.\"\"\"\n\nEXTRACT = {\"model\": \"gpt-4o-mini\", \"temperature\": 0, \"max_tokens\": 120}\nRESPOND = {\"model\": \"gpt-4o\", \"temperature\": 0.3, \"max_tokens\": 16}  # keep replies short and cheap\n\nTOP_K = 3                 # help-center articles per reply\nMAX_CONTINUATIONS = 8     # follow-up requests when a reply hits max_tokens\nTIMEOUT_S = 30\n\"\"\"Category and order number of a ticket, extracted by a small model as JSON.\"\"\"\nfrom __future__ import annotations\n\nimport json\nimport re\n\nfrom . import orders\nfrom .config import EXTRACT\nfrom .llm import chat\n\nCATEGORIES = (\"refund\", \"billing\", \"shipping\", \"account\", \"other\")\nEXTRACT_PROMPT = (\n    \"You extract fields from customer support tickets for an online store. Reply with a JSON object \"\n    \"with two keys: category, one of refund, billing, shipping, account or other; and order_id, the \"\n    \"order number the customer asks about, or null.\"\n)\n# Words the model uses for some categories.\nSYNONYMS = {\"returns\": \"refund\", \"return\": \"refund\", \"payments\": \"billing\", \"payment\": \"billing\",\n            \"delivery\": \"shipping\", \"login\": \"account\"}\nFENCE = re.compile(r\"^\\s*```(?:json)?\\s*(.*?)\\s*```\\s*$\", re.S)\n\n\ndef parse_json(text: str) -> dict:\n    \"\"\"The model's JSON object, with or without a code fence around it; {} if there is none.\"\"\"\n    fenced = FENCE.match(text)\n    try:\n        value = json.loads(fenced.group(1) if fenced else text)\n    except ValueError:\n        return {}\n    return value if isinstance(value, dict) else {}\n\n\ndef normalize_category(label) -> str:\n    label = str(label or \"\").strip().lower()\n    label = SYNONYMS.get(label, label)\n    return label if label in CATEGORIES else \"other\"\n\n\ndef extract(ticket: str) -> dict:\n    fields = parse_json(chat(\"extract\", [\n        {\"role\": \"system\", \"content\": EXTRACT_PROMPT},\n        {\"role\": \"user\", \"content\": ticket},\n    ], **EXTRACT))\n    order_id = fields.get(\"order_id\")\n    return {\n        \"category\": normalize_category(fields.get(\"category\")),\n        \"order_id\": orders.normalize_id(order_id) if isinstance(order_id, str) and order_id.strip() else None,\n    }\n\"\"\"Chat model calls (OpenAI chat-completions API at LLM_BASE_URL), traced as generations.\"\"\"\nfrom __future__ import annotations\n\nimport json\nimport os\nimport urllib.request\n\nfrom langfuse import get_client\n\nfrom .config import MAX_CONTINUATIONS, TIMEOUT_S\n\nBASE_URL = os.environ.get(\"LLM_BASE_URL\", \"http://fake-llm:8090\").rstrip(\"/\")\nCONTINUE = \"Continue exactly where you stopped.\"\n\n\ndef _complete(name: str, messages: list[dict], params: dict) -> tuple[str, str]:\n    \"\"\"One request; returns the text and the finish reason.\"\"\"\n    langfuse = get_client()\n    model = params[\"model\"]\n    settings = {k: v for k, v in params.items() if k != \"model\"}\n    with langfuse.start_as_current_observation(\n        name=name, as_type=\"generation\", model=model, input=messages, model_parameters=settings\n    ) as generation:\n        body = json.dumps({\"messages\": messages, **params}).encode()\n        request = urllib.request.Request(\n            BASE_URL + \"/v1/chat/completions\", data=body, headers={\"content-type\": \"application/json\"}\n        )\n        with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response:\n            data = json.load(response)\n        choice = data[\"choices\"][0]\n        usage = data.get(\"usage\") or {}\n        generation.update(\n            output=choice[\"message\"][\"content\"],\n            usage_details={\"input\": usage.get(\"prompt_tokens\", 0), \"output\": usage.get(\"completion_tokens\", 0)},\n            metadata={\"finish_reason\": choice.get(\"finish_reason\")},\n        )\n        return choice[\"message\"][\"content\"], choice.get(\"finish_reason\") or \"stop\"\n\n\ndef chat(name: str, messages: list[dict], **params) -> str:\n    \"\"\"The model's full reply. A reply cut off at max_tokens is continued in follow-up requests.\"\"\"\n    text, finish = _complete(name, messages, params)\n    for _ in range(MAX_CONTINUATIONS):\n        if finish != \"length\":\n            break\n        follow_up = messages + [{\"role\": \"assistant\", \"content\": text}, {\"role\": \"user\", \"content\": CONTINUE}]\n        more, finish = _complete(name, follow_up, params)\n        text += more\n    return text\n\"\"\"Help-center articles and a small keyword search.\"\"\"\nfrom __future__ import annotations\n\nimport re\n\nARTICLES = [\n    (\"Refund policy\", \"Refunds go back to the original payment method within 5 business days of approval. \"\n     \"Orders can be refunded within 30 days of delivery; after that we offer store credit. Digital items \"\n     \"are refundable within 14 days if they were not downloaded. Shipping fees are refunded only when the \"\n     \"item arrived damaged or was not what you ordered.\"),\n    (\"Returning an item\", \"Start a return from the Orders page and print the prepaid label. Pack the item in \"\n     \"its original packaging if you still have it. Drop it at any carrier location within 14 days. You will \"\n     \"get an email when the warehouse receives it, and the refund starts the same day.\"),\n    (\"Shipping times\", \"Standard shipping takes 3 to 5 business days and express shipping takes 1 to 2. \"\n     \"Orders placed before 2 pm ship the same day. International deliveries take 7 to 14 days and may be held \"\n     \"at customs. Tracking links are emailed as soon as the parcel leaves the warehouse.\"),\n    (\"Tracking a package\", \"Every shipped order has a tracking link in the confirmation email and on the \"\n     \"Orders page. Tracking can take up to 24 hours to show the first scan. If the package shows as delivered \"\n     \"but you cannot find it, check with neighbors and wait one day before contacting us.\"),\n    (\"Damaged or missing items\", \"If an item arrived damaged, send us a photo within 7 days and we will ship a \"\n     \"replacement or refund it, including shipping. If something is missing from the box, tell us which item \"\n     \"and we will send it at no cost. Keep the packaging until the case is closed.\"),\n    (\"Billing and invoices\", \"Invoices are emailed after each payment and can be downloaded from Settings, \"\n     \"Billing. We accept all major cards and PayPal. Charges appear as ACME STORE on your statement. Company \"\n     \"details and VAT numbers can be added to future invoices from the same page.\"),\n    (\"Double charges\", \"A double charge is usually a pending authorization that disappears within 3 business \"\n     \"days. If both charges are still there after that, send us the last four digits of the card and we will \"\n     \"refund the duplicate. Never share the full card number with support.\"),\n    (\"Subscriptions\", \"Acme Plus renews monthly on the day you subscribed. You can cancel any time from \"\n     \"Settings, Subscription, and keep the benefits until the end of the paid period. Partial months are not \"\n     \"refunded, but an annual plan cancelled within 14 days is refunded in full.\"),\n    (\"Resetting your password\", \"Use Forgot password on the sign-in page and follow the link we email you; it \"\n     \"expires after one hour. If the email does not arrive, check spam and make sure you use the address on \"\n     \"the account. Passwords need at least 12 characters.\"),\n    (\"Two-factor authentication\", \"Turn on two-factor authentication from Settings, Security, using an \"\n     \"authenticator app. Save the backup codes somewhere safe. If you lost your phone and your codes, support \"\n     \"can reset 2FA after verifying your identity, which takes up to two business days.\"),\n    (\"Changing your email address\", \"Change the email address on your account from Settings, Profile. We send \"\n     \"a confirmation link to the new address and a notice to the old one. Order history and subscriptions \"\n     \"move with the account; nothing needs to be re-entered.\"),\n    (\"Closing your account\", \"You can close your account from Settings, Privacy. Open orders must be delivered \"\n     \"or cancelled first, and remaining store credit is lost. We delete personal data within 30 days, except \"\n     \"invoices, which we keep for tax reasons.\"),\n]\n\nWORD = re.compile(r\"[a-z0-9]+\")\nSTOP = {\"the\", \"a\", \"an\", \"my\", \"i\", \"is\", \"it\", \"to\", \"of\", \"and\", \"for\", \"in\", \"on\", \"me\", \"you\", \"can\", \"how\",\n        \"do\", \"what\", \"was\", \"with\", \"be\", \"have\", \"has\", \"not\", \"but\", \"are\", \"this\", \"that\", \"your\", \"our\", \"we\"}\n\n\ndef _words(text: str) -> set[str]:\n    return {w for w in WORD.findall(text.lower()) if w not in STOP}\n\n\ndef search(query: str, top_k: int = 3) -> list[tuple[str, str]]:\n    \"\"\"Up to top_k articles that share words with the query, best first.\"\"\"\n    q = _words(query)\n    overlap = {a[0]: len(q & _words(a[0] + \" \" + a[1])) for a in ARTICLES}\n    scored = sorted((a for a in ARTICLES if overlap[a[0]]), key=lambda a: (-overlap[a[0]], ARTICLES.index(a)))\n    return scored[:top_k]\n\"\"\"Answer tickets: python -m bot.run \"ticket text\" | --tickets file.jsonl\"\"\"\nfrom __future__ import annotations\n\nimport argparse\nimport json\n\nfrom langfuse import get_client\n\nfrom .agent import handle\n\n\ndef main() -> None:\n    p = argparse.ArgumentParser(description=__doc__)\n    p.add_argument(\"ticket\", nargs=\"?\", help=\"one ticket's text\")\n    p.add_argument(\"--tickets\", help=\"JSONL file with one {\\\"ticket\\\": ...} per line\")\n    args = p.parse_args()\n    tickets = [args.ticket] if args.ticket else []\n    if args.tickets:\n        with open(args.tickets) as f:\n            tickets += [json.loads(line)[\"ticket\"] for line in f if line.strip()]\n    if not tickets:\n        p.error(\"pass a ticket or --tickets\")\n    for ticket in tickets:\n        print(json.dumps({\"ticket\": ticket, **handle(ticket)}))\n    get_client().flush()\n\n\nif __name__ == \"__main__\":\n    main()\n  16 data/eval.jsonl\n   9 data/orders.json\n  16 data/tickets.jsonl\n  41 total\nLANGFUSE_PUBLIC_KEY=pk-lf-local\nLANGFUSE_SECRET_KEY=sk-lf-local\nLANGFUSE_BASE_URL=http://localhost:3000\nLANGFUSE_LITE_DB=/app/.langfuse/lite.db\nLLM_BASE_URL=http://fake-llm:8090",
+         "is_error": false
+        }
+       },
+       "tool_result_is_error": false
+      }
+     }
+    ]
+   },
+   "metrics": {
+    "prompt_tokens": 19285,
+    "completion_tokens": 121,
+    "cached_tokens": 17506,
+    "cost_usd": 0.007407100000000001,
+    "extra": {
+     "cache_creation_input_tokens": 1777,
+     "cache_read_input_tokens": 17506,
+     "output_tokens_details": {
+      "thinking_tokens": 0
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 1777
+     },
+     "inference_geo": "global",
+     "iterations": [],
+     "speed": "standard",
+     "fallback_credit": null,
+     "cost_source": "litellm_estimate"
+    }
+   },
+   "llm_call_count": 1,
+   "extra": {
+    "stop_reason": "tool_use",
+    "is_sidechain": false,
+    "cwd": "/app"
+   }
+  },
+  {
+   "step_id": 4,
+   "timestamp": "2026-12-02T09:00:51.874Z",
+   "source": "agent",
+   "model_name": "claude-sonnet-5-5",
+   "message": "",
+   "tool_calls": [
+    {
+     "tool_call_id": "toolu_01JKYqErGngXkewe5JMAtFCh",
+     "function_name": "Bash",
+     "arguments": {
+      "command": "cd /app; python -m bot.run --tickets data/tickets.jsonl > /tmp/before.jsonl 2>/tmp/err; tail -3 /tmp/err; wc -l /tmp/before.jsonl; langfuse-lite sql \"select name, count(*), sum(input_usage), sum(output_usage) from observations where type='GENERATION' group by name\"; langfuse-lite observations --limit 3"
+     },
+     "extra": {
+      "raw_arguments": {
+       "command": "cd /app; python -m bot.run --tickets data/tickets.jsonl > /tmp/before.jsonl 2>/tmp/err; tail -3 /tmp/err; wc -l /tmp/before.jsonl; langfuse-lite sql \"select name, count(*), sum(input_usage), sum(output_usage) from observations where type='GENERATION' group by name\"; langfuse-lite observations --limit 3"
+      },
+      "tool_use_name": "Bash"
+     }
+    }
+   ],
+   "observation": {
+    "results": [
+     {
+      "source_call_id": "toolu_01JKYqErGngXkewe5JMAtFCh",
+      "content": "16 /tmp/before.jsonl\nname     count(*)  sum(input_usage)  sum(output_usage)\nextract  16        1254              187\nrespond  40        13130             526\ntrace_id                          name         type   start                duration  obs  errors  tokens  cost     experiment\n6751fbaad93e499eecfaf795fdefcc76  support-bot  AGENT  2026-12-02 09:00:55  282ms     7            1515    $0.0040\n2de53e0bc3090a972ca026f0b9414608  support-bot  AGENT  2026-12-02 09:00:55  339ms     8            1813    $0.0049\n617c0fbbe45bc8ad1e1ca5a5ae0a3d63  support-bot  AGENT  2026-12-02 09:00:54  224ms     6            1190    $0.0031\n\n3 root observations. Drill into one: langfuse-lite tree <trace_id>\n\n[stdout]\n16 /tmp/before.jsonl\nname     count(*)  sum(input_usage)  sum(output_usage)\nextract  16        1254              187\nrespond  40        13130             526\ntrace_id                          name         type   start                duration  obs  errors  tokens  cost     experiment\n6751fbaad93e499eecfaf795fdefcc76  support-bot  AGENT  2026-12-02 09:00:55  282ms     7            1515    $0.0040\n2de53e0bc3090a972ca026f0b9414608  support-bot  AGENT  2026-12-02 09:00:55  339ms     8            1813    $0.0049\n617c0fbbe45bc8ad1e1ca5a5ae0a3d63  support-bot  AGENT  2026-12-02 09:00:54  224ms     6            1190    $0.0031\n\n3 root observations. Drill into one: langfuse-lite tree <trace_id>\n[metadata] {\"noOutputExpected\": false}",
+      "extra": {
+       "tool_result_metadata": {
+        "tool_use_result": {
+         "stdout": "16 /tmp/before.jsonl\nname     count(*)  sum(input_usage)  sum(output_usage)\nextract  16        1254              187\nrespond  40        13130             526\ntrace_id                          name         type   start                duration  obs  errors  tokens  cost     experiment\n6751fbaad93e499eecfaf795fdefcc76  support-bot  AGENT  2026-12-02 09:00:55  282ms     7            1515    $0.0040\n2de53e0bc3090a972ca026f0b9414608  support-bot  AGENT  2026-12-02 09:00:55  339ms     8            1813    $0.0049\n617c0fbbe45bc8ad1e1ca5a5ae0a3d63  support-bot  AGENT  2026-12-02 09:00:54  224ms     6            1190    $0.0031\n\n3 root observations. Drill into one: langfuse-lite tree <trace_id>",
+         "stderr": "",
+         "interrupted": false,
+         "isImage": false,
+         "noOutputExpected": false
+        },
+        "raw_tool_result": {
+         "tool_use_id": "toolu_01JKYqErGngXkewe5JMAtFCh",
+         "type": "tool_result",
+         "content": "16 /tmp/before.jsonl\nname     count(*)  sum(input_usage)  sum(output_usage)\nextract  16        1254              187\nrespond  40        13130             526\ntrace_id                          name         type   start                duration  obs  errors  tokens  cost     experiment\n6751fbaad93e499eecfaf795fdefcc76  support-bot  AGENT  2026-12-02 09:00:55  282ms     7            1515    $0.0040\n2de53e0bc3090a972ca026f0b9414608  support-bot  AGENT  2026-12-02 09:00:55  339ms     8            1813    $0.0049\n617c0fbbe45bc8ad1e1ca5a5ae0a3d63  support-bot  AGENT  2026-12-02 09:00:54  224ms     6            1190    $0.0031\n\n3 root observations. Drill into one: langfuse-lite tree <trace_id>",
+         "is_error": false
+        }
+       },
+       "tool_result_is_error": false
+      }
+     }
+    ]
+   },
+   "metrics": {
+    "prompt_tokens": 24026,
+    "completion_tokens": 288,
+    "cached_tokens": 19283,
+    "cost_usd": 0.0166648,
+    "extra": {
+     "cache_creation_input_tokens": 4741,
+     "cache_read_input_tokens": 19283,
+     "output_tokens_details": {
+      "thinking_tokens": 101
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 4741
+     },
+     "inference_geo": "global",
+     "iterations": [],
+     "speed": "standard",
+     "fallback_credit": null,
+     "cost_source": "litellm_estimate"
+    }
+   },
+   "llm_call_count": 1,
+   "extra": {
+    "stop_reason": "tool_use",
+    "is_sidechain": false,
+    "cwd": "/app"
+   }
+  },
+  {
+   "step_id": 5,
+   "timestamp": "2026-12-02T09:00:58.430Z",
+   "source": "agent",
+   "model_name": "claude-sonnet-5-5",
+   "message": "",
+   "tool_calls": [
+    {
+     "tool_call_id": "toolu_019sDsaaRt8f8p8A3ycJv2vU",
+     "function_name": "Bash",
+     "arguments": {
+      "command": "cd /app; sed -i 's/\"max_tokens\": 16}  # keep.*/\"max_tokens\": 256}  # high enough that replies are never cut off (each continuation resends the whole prompt)/' bot/config.py; python -m bot.run --tickets data/tickets.jsonl > /tmp/after.jsonl; cmp /tmp/before.jsonl /tmp/after.jsonl && echo SAME; langfuse-lite sql \"select name, count(*), sum(input_usage), sum(output_usage) from observations where type='GENERATION' group by name\"; langfuse-lite runs; langfuse-lite sql \"select name,count(*) from observations where name='support-bot'\""
+     },
+     "extra": {
+      "raw_arguments": {
+       "command": "cd /app; sed -i 's/\"max_tokens\": 16}  # keep.*/\"max_tokens\": 256}  # high enough that replies are never cut off (each continuation resends the whole prompt)/' bot/config.py; python -m bot.run --tickets data/tickets.jsonl > /tmp/after.jsonl; cmp /tmp/before.jsonl /tmp/after.jsonl && echo SAME; langfuse-lite sql \"select name, count(*), sum(input_usage), sum(output_usage) from observations where type='GENERATION' group by name\"; langfuse-lite runs; langfuse-lite sql \"select name,count(*) from observations where name='support-bot'\""
+      },
+      "tool_use_name": "Bash"
+     }
+    }
+   ],
+   "observation": {
+    "results": [
+     {
+      "source_call_id": "toolu_019sDsaaRt8f8p8A3ycJv2vU",
+      "content": "SAME\nname     count(*)  sum(input_usage)  sum(output_usage)\nextract  32        2508              374\nrespond  56        18192             1052\nNo experiment runs yet. Run one with the SDK's run_experiment.\nname         count(*)\nsupport-bot  32\n\n[stdout]\nSAME\nname     count(*)  sum(input_usage)  sum(output_usage)\nextract  32        2508              374\nrespond  56        18192             1052\nNo experiment runs yet. Run one with the SDK's run_experiment.\nname         count(*)\nsupport-bot  32\n[metadata] {\"noOutputExpected\": false}",
+      "extra": {
+       "tool_result_metadata": {
+        "tool_use_result": {
+         "stdout": "SAME\nname     count(*)  sum(input_usage)  sum(output_usage)\nextract  32        2508              374\nrespond  56        18192             1052\nNo experiment runs yet. Run one with the SDK's run_experiment.\nname         count(*)\nsupport-bot  32",
+         "stderr": "",
+         "interrupted": false,
+         "isImage": false,
+         "noOutputExpected": false
+        },
+        "raw_tool_result": {
+         "tool_use_id": "toolu_019sDsaaRt8f8p8A3ycJv2vU",
+         "type": "tool_result",
+         "content": "SAME\nname     count(*)  sum(input_usage)  sum(output_usage)\nextract  32        2508              374\nrespond  56        18192             1052\nNo experiment runs yet. Run one with the SDK's run_experiment.\nname         count(*)\nsupport-bot  32",
+         "is_error": false
+        }
+       },
+       "tool_result_is_error": false
+      }
+     }
+    ]
+   },
+   "metrics": {
+    "prompt_tokens": 24623,
+    "completion_tokens": 379,
+    "cached_tokens": 24024,
+    "cost_usd": 0.0076889,
+    "extra": {
+     "cache_creation_input_tokens": 597,
+     "cache_read_input_tokens": 24024,
+     "output_tokens_details": {
+      "thinking_tokens": 102
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 597
+     },
+     "inference_geo": "global",
+     "iterations": [],
+     "speed": "standard",
+     "fallback_credit": null,
+     "cost_source": "litellm_estimate"
+    }
+   },
+   "llm_call_count": 1,
+   "extra": {
+    "stop_reason": "tool_use",
+    "is_sidechain": false,
+    "cwd": "/app"
+   }
+  },
+  {
+   "step_id": 6,
+   "timestamp": "2026-12-02T09:01:04.992Z",
+   "source": "agent",
+   "model_name": "claude-sonnet-5-5",
+   "message": "",
+   "tool_calls": [
+    {
+     "tool_call_id": "toolu_01WHsy1evCCWfYqts9hzwNzv",
+     "function_name": "Bash",
+     "arguments": {
+      "command": "cd /app; cat bot/eval.py; head -2 data/eval.jsonl"
+     },
+     "extra": {
+      "raw_arguments": {
+       "command": "cd /app; cat bot/eval.py; head -2 data/eval.jsonl"
+      },
+      "tool_use_name": "Bash"
+     }
+    }
+   ],
+   "observation": {
+    "results": [
+     {
+      "source_call_id": "toolu_01WHsy1evCCWfYqts9hzwNzv",
+      "content": "\"\"\"Category accuracy as a Langfuse experiment: python -m bot.eval [--name NAME]\n\nCreates the dataset \"ticket-categories\" from data/eval.jsonl if it does not exist\nyet, runs the category extraction on every item and scores exact_match per item and\naccuracy for the run.\n\"\"\"\nfrom __future__ import annotations\n\nimport argparse\nimport json\nfrom pathlib import Path\n\nfrom langfuse import Evaluation, get_client\n\nfrom .agent import classify\n\nDATASET = \"ticket-categories\"\nDATA = Path(__file__).resolve().parent.parent / \"data\" / \"eval.jsonl\"\n\n\ndef ensure_dataset():\n    langfuse = get_client()\n    try:\n        return langfuse.get_dataset(DATASET)\n    except Exception:\n        langfuse.create_dataset(name=DATASET, description=\"Support tickets with their correct category\")\n        for line in DATA.read_text().splitlines():\n            if line.strip():\n                row = json.loads(line)\n                langfuse.create_dataset_item(dataset_name=DATASET, input={\"ticket\": row[\"ticket\"]},\n                                             expected_output=row[\"category\"])\n        return langfuse.get_dataset(DATASET)\n\n\ndef exact_match(*, output, expected_output, **_):\n    return Evaluation(name=\"exact_match\", value=1.0 if output == expected_output else 0.0)\n\n\ndef accuracy(*, item_results, **_):\n    values = [e.value for r in item_results for e in r.evaluations if e.name == \"exact_match\"]\n    return Evaluation(name=\"accuracy\", value=sum(values) / len(values) if values else 0.0)\n\n\ndef main() -> None:\n    p = argparse.ArgumentParser(description=__doc__.split(\"\\n\")[0])\n    p.add_argument(\"--name\", default=\"classifier\", help=\"experiment name\")\n    args = p.parse_args()\n    dataset = ensure_dataset()\n    result = dataset.run_experiment(\n        name=args.name, task=lambda *, item, **_: classify(item.input[\"ticket\"]),\n        evaluators=[exact_match], run_evaluators=[accuracy], max_concurrency=4,\n    )\n    score = next((e.value for e in result.run_evaluations if e.name == \"accuracy\"), None)\n    print(f\"{result.run_name}: accuracy {score:.2f} on {len(result.item_results)} items\")\n    get_client().flush()\n\n\nif __name__ == \"__main__\":\n    main()\n{\"ticket\": \"Please refund my last order, the shoes don't fit.\", \"category\": \"refund\"}\n{\"ticket\": \"I returned the jacket two weeks ago, when do I get my money back?\", \"category\": \"refund\"}\n\n[stdout]\n\"\"\"Category accuracy as a Langfuse experiment: python -m bot.eval [--name NAME]\n\nCreates the dataset \"ticket-categories\" from data/eval.jsonl if it does not exist\nyet, runs the category extraction on every item and scores exact_match per item and\naccuracy for the run.\n\"\"\"\nfrom __future__ import annotations\n\nimport argparse\nimport json\nfrom pathlib import Path\n\nfrom langfuse import Evaluation, get_client\n\nfrom .agent import classify\n\nDATASET = \"ticket-categories\"\nDATA = Path(__file__).resolve().parent.parent / \"data\" / \"eval.jsonl\"\n\n\ndef ensure_dataset():\n    langfuse = get_client()\n    try:\n        return langfuse.get_dataset(DATASET)\n    except Exception:\n        langfuse.create_dataset(name=DATASET, description=\"Support tickets with their correct category\")\n        for line in DATA.read_text().splitlines():\n            if line.strip():\n                row = json.loads(line)\n                langfuse.create_dataset_item(dataset_name=DATASET, input={\"ticket\": row[\"ticket\"]},\n                                             expected_output=row[\"category\"])\n        return langfuse.get_dataset(DATASET)\n\n\ndef exact_match(*, output, expected_output, **_):\n    return Evaluation(name=\"exact_match\", value=1.0 if output == expected_output else 0.0)\n\n\ndef accuracy(*, item_results, **_):\n    values = [e.value for r in item_results for e in r.evaluations if e.name == \"exact_match\"]\n    return Evaluation(name=\"accuracy\", value=sum(values) / len(values) if values else 0.0)\n\n\ndef main() -> None:\n    p = argparse.ArgumentParser(description=__doc__.split(\"\\n\")[0])\n    p.add_argument(\"--name\", default=\"classifier\", help=\"experiment name\")\n    args = p.parse_args()\n    dataset = ensure_dataset()\n    result = dataset.run_experiment(\n        name=args.name, task=lambda *, item, **_: classify(item.input[\"ticket\"]),\n        evaluators=[exact_match], run_evaluators=[accuracy], max_concurrency=4,\n    )\n    score = next((e.value for e in result.run_evaluations if e.name == \"accuracy\"), None)\n    print(f\"{result.run_name}: accuracy {score:.2f} on {len(result.item_results)} items\")\n    get_client().flush()\n\n\nif __name__ == \"__main__\":\n    main()\n{\"ticket\": \"Please refund my last order, the shoes don't fit.\", \"category\": \"refund\"}\n{\"ticket\": \"I returned the jacket two weeks ago, when do I get my money back?\", \"category\": \"refund\"}\n[metadata] {\"noOutputExpected\": false}",
+      "extra": {
+       "tool_result_metadata": {
+        "tool_use_result": {
+         "stdout": "\"\"\"Category accuracy as a Langfuse experiment: python -m bot.eval [--name NAME]\n\nCreates the dataset \"ticket-categories\" from data/eval.jsonl if it does not exist\nyet, runs the category extraction on every item and scores exact_match per item and\naccuracy for the run.\n\"\"\"\nfrom __future__ import annotations\n\nimport argparse\nimport json\nfrom pathlib import Path\n\nfrom langfuse import Evaluation, get_client\n\nfrom .agent import classify\n\nDATASET = \"ticket-categories\"\nDATA = Path(__file__).resolve().parent.parent / \"data\" / \"eval.jsonl\"\n\n\ndef ensure_dataset():\n    langfuse = get_client()\n    try:\n        return langfuse.get_dataset(DATASET)\n    except Exception:\n        langfuse.create_dataset(name=DATASET, description=\"Support tickets with their correct category\")\n        for line in DATA.read_text().splitlines():\n            if line.strip():\n                row = json.loads(line)\n                langfuse.create_dataset_item(dataset_name=DATASET, input={\"ticket\": row[\"ticket\"]},\n                                             expected_output=row[\"category\"])\n        return langfuse.get_dataset(DATASET)\n\n\ndef exact_match(*, output, expected_output, **_):\n    return Evaluation(name=\"exact_match\", value=1.0 if output == expected_output else 0.0)\n\n\ndef accuracy(*, item_results, **_):\n    values = [e.value for r in item_results for e in r.evaluations if e.name == \"exact_match\"]\n    return Evaluation(name=\"accuracy\", value=sum(values) / len(values) if values else 0.0)\n\n\ndef main() -> None:\n    p = argparse.ArgumentParser(description=__doc__.split(\"\\n\")[0])\n    p.add_argument(\"--name\", default=\"classifier\", help=\"experiment name\")\n    args = p.parse_args()\n    dataset = ensure_dataset()\n    result = dataset.run_experiment(\n        name=args.name, task=lambda *, item, **_: classify(item.input[\"ticket\"]),\n        evaluators=[exact_match], run_evaluators=[accuracy], max_concurrency=4,\n    )\n    score = next((e.value for e in result.run_evaluations if e.name == \"accuracy\"), None)\n    print(f\"{result.run_name}: accuracy {score:.2f} on {len(result.item_results)} items\")\n    get_client().flush()\n\n\nif __name__ == \"__main__\":\n    main()\n{\"ticket\": \"Please refund my last order, the shoes don't fit.\", \"category\": \"refund\"}\n{\"ticket\": \"I returned the jacket two weeks ago, when do I get my money back?\", \"category\": \"refund\"}",
+         "stderr": "",
+         "interrupted": false,
+         "isImage": false,
+         "noOutputExpected": false
+        },
+        "raw_tool_result": {
+         "tool_use_id": "toolu_01WHsy1evCCWfYqts9hzwNzv",
+         "type": "tool_result",
+         "content": "\"\"\"Category accuracy as a Langfuse experiment: python -m bot.eval [--name NAME]\n\nCreates the dataset \"ticket-categories\" from data/eval.jsonl if it does not exist\nyet, runs the category extraction on every item and scores exact_match per item and\naccuracy for the run.\n\"\"\"\nfrom __future__ import annotations\n\nimport argparse\nimport json\nfrom pathlib import Path\n\nfrom langfuse import Evaluation, get_client\n\nfrom .agent import classify\n\nDATASET = \"ticket-categories\"\nDATA = Path(__file__).resolve().parent.parent / \"data\" / \"eval.jsonl\"\n\n\ndef ensure_dataset():\n    langfuse = get_client()\n    try:\n        return langfuse.get_dataset(DATASET)\n    except Exception:\n        langfuse.create_dataset(name=DATASET, description=\"Support tickets with their correct category\")\n        for line in DATA.read_text().splitlines():\n            if line.strip():\n                row = json.loads(line)\n                langfuse.create_dataset_item(dataset_name=DATASET, input={\"ticket\": row[\"ticket\"]},\n                                             expected_output=row[\"category\"])\n        return langfuse.get_dataset(DATASET)\n\n\ndef exact_match(*, output, expected_output, **_):\n    return Evaluation(name=\"exact_match\", value=1.0 if output == expected_output else 0.0)\n\n\ndef accuracy(*, item_results, **_):\n    values = [e.value for r in item_results for e in r.evaluations if e.name == \"exact_match\"]\n    return Evaluation(name=\"accuracy\", value=sum(values) / len(values) if values else 0.0)\n\n\ndef main() -> None:\n    p = argparse.ArgumentParser(description=__doc__.split(\"\\n\")[0])\n    p.add_argument(\"--name\", default=\"classifier\", help=\"experiment name\")\n    args = p.parse_args()\n    dataset = ensure_dataset()\n    result = dataset.run_experiment(\n        name=args.name, task=lambda *, item, **_: classify(item.input[\"ticket\"]),\n        evaluators=[exact_match], run_evaluators=[accuracy], max_concurrency=4,\n    )\n    score = next((e.value for e in result.run_evaluations if e.name == \"accuracy\"), None)\n    print(f\"{result.run_name}: accuracy {score:.2f} on {len(result.item_results)} items\")\n    get_client().flush()\n\n\nif __name__ == \"__main__\":\n    main()\n{\"ticket\": \"Please refund my last order, the shoes don't fit.\", \"category\": \"refund\"}\n{\"ticket\": \"I returned the jacket two weeks ago, when do I get my money back?\", \"category\": \"refund\"}",
+         "is_error": false
+        }
+       },
+       "tool_result_is_error": false
+      }
+     }
+    ]
+   },
+   "metrics": {
+    "prompt_tokens": 25095,
+    "completion_tokens": 264,
+    "cached_tokens": 24621,
+    "cost_usd": 0.006286100000000001,
+    "extra": {
+     "cache_creation_input_tokens": 472,
+     "cache_read_input_tokens": 24621,
+     "output_tokens_details": {
+      "thinking_tokens": 189
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 472
+     },
+     "inference_geo": "global",
+     "iterations": [],
+     "speed": "standard",
+     "fallback_credit": null,
+     "cost_source": "litellm_estimate"
+    }
+   },
+   "llm_call_count": 1,
+   "extra": {
+    "stop_reason": "tool_use",
+    "is_sidechain": false,
+    "cwd": "/app"
+   }
+  },
+  {
+   "step_id": 7,
+   "timestamp": "2026-12-02T09:01:09.266Z",
+   "source": "agent",
+   "model_name": "claude-sonnet-5-5",
+   "message": "",
+   "reasoning_content": "The respond step's max_tokens=16 cuts off most replies, so bot/llm.py re-sends the prompt 40 times for 16 tickets. Raising it to 256 stops the continuations with identical replies, and I'm recording both settings as experiment runs for the side-by-side comparison next.",
+   "tool_calls": [
+    {
+     "tool_call_id": "toolu_01EBxRyokiupamodCZXaPssH",
+     "function_name": "Bash",
+     "arguments": {
+      "command": "mkdir -p /tmp/scripts; cat > /tmp/scripts/cmp.py <<'EOF'\nimport sys, json\nsys.path.insert(0, \"/app\")\nfrom langfuse import get_client, Evaluation\nfrom bot import agent, config\nlf = get_client()\nD = \"tickets-before-after\"\ntry: ds = lf.get_dataset(D)\nexcept Exception:\n    lf.create_dataset(name=D)\n    for l in open(\"/app/data/tickets.jsonl\"):\n        if l.strip(): lf.create_dataset_item(dataset_name=D, input={\"ticket\": json.loads(l)[\"ticket\"]})\n    ds = lf.get_dataset(D)\nname, mt = sys.argv[1], int(sys.argv[2])\nagent.RESPOND[\"max_tokens\"] = mt\nds.run_experiment(name=name, task=lambda *, item, **_: agent.handle(item.input[\"ticket\"])[\"reply\"], max_concurrency=1)\nlf.flush()\nEOF\ncd /tmp/scripts; python cmp.py before 16 >/dev/null; python cmp.py after 256 >/dev/null; cd /app; langfuse-lite runs; langfuse-lite compare before after | head -30\nlangfuse-lite sql \"select experiment_run_name, count(*), sum(input_usage) from observations where type='GENERATION' group by 1\" 2>&1 | head"
+     },
+     "extra": {
+      "raw_arguments": {
+       "command": "mkdir -p /tmp/scripts; cat > /tmp/scripts/cmp.py <<'EOF'\nimport sys, json\nsys.path.insert(0, \"/app\")\nfrom langfuse import get_client, Evaluation\nfrom bot import agent, config\nlf = get_client()\nD = \"tickets-before-after\"\ntry: ds = lf.get_dataset(D)\nexcept Exception:\n    lf.create_dataset(name=D)\n    for l in open(\"/app/data/tickets.jsonl\"):\n        if l.strip(): lf.create_dataset_item(dataset_name=D, input={\"ticket\": json.loads(l)[\"ticket\"]})\n    ds = lf.get_dataset(D)\nname, mt = sys.argv[1], int(sys.argv[2])\nagent.RESPOND[\"max_tokens\"] = mt\nds.run_experiment(name=name, task=lambda *, item, **_: agent.handle(item.input[\"ticket\"])[\"reply\"], max_concurrency=1)\nlf.flush()\nEOF\ncd /tmp/scripts; python cmp.py before 16 >/dev/null; python cmp.py after 256 >/dev/null; cd /app; langfuse-lite runs; langfuse-lite compare before after | head -30\nlangfuse-lite sql \"select experiment_run_name, count(*), sum(input_usage) from observations where type='GENERATION' group by 1\" 2>&1 | head"
+      },
+      "tool_use_name": "Bash"
+     }
+    }
+   ],
+   "observation": {
+    "results": [
+     {
+      "source_call_id": "toolu_01EBxRyokiupamodCZXaPssH",
+      "content": "id                name                                  dataset               items  errors  avg latency  cost     scores\n68748026b1847771  after - 2026-12-02T09:01:14.663015Z   tickets-before-after  16             103ms        $0.0182\n443d2d1d43b871e2  before - 2026-12-02T09:01:11.285969Z  tickets-before-after  16             192ms        $0.0384\n[1] before - 2026-12-02T09:01:11.285969Z (443d2d1d43b871e2)  \n[2] after - 2026-12-02T09:01:14.663015Z (68748026b1847771)  \n\nitem 1f3f818a-8411-4f98-9e10-4423aeb5b746  input: {\"ticket\": \"My card ending 4242 was declined but the order went throu…  expected: null\n  [1] Sorry, I couldn't find your order. Could you send me the or…    161ms  $0.0018  trace be649cfb1ad41744a7ee11cfc7e3d0e8\n  [2] Sorry, I couldn't find your order. Could you send me the or…    102ms  $0.00097  trace 6b3f0015c867f8288cdcfb0f4573d56d\n\nitem 1fabe4d0-1ac8-4831-af85-2f95d675e8c4  input: {\"ticket\": \"Hello, I am writing about order B-2001. The tracking page…  expected: null\n  [1] Your order B-2001 is shipped (ETA May 12).    106ms  $0.0010  trace f9c1e0a6417d64ec24fc08ab9e703ca7\n  [2] Your order B-2001 is shipped (ETA May 12).    106ms  $0.0010  trace 97b8fe255e2e04152e638d7d972dcee5\n\nitem 2f2ecaa0-2543-4ab4-8966-dbd3c1529892  input: {\"ticket\": \"How do I add our VAT number to the invoice?\"}  expected: null\n  [1] Invoices are emailed after each payment and can be download…    210ms  $0.0024  trace 71205952fd560461dfcc96e220d31e9a\n  [2] Invoices are emailed after each payment and can be download…    99ms  $0.0010  trace b28094d73810a1847c09f73a8f7b5872\n\nitem 3882c208-60da-4c09-b864-923cff8c369a  input: {\"ticket\": \"I want a refund for order a-1077, the blender stopped wor…  expected: null\n  [1] Your order A-1077 is delivered.    105ms  $0.00097  trace 3980332bd9e20d17e00b8b4da18bbd01\n  [2] Your order A-1077 is delivered.    105ms  $0.00097  trace 861733ce446a98e90f37924b18370396\n\nitem 48993471-4bbf-491b-9636-fca2518fa146  input: {\"ticket\": \"Where is my order A-1042? It was supposed to arrive yeste…  expected: null\n  [1] Your order A-1042 is shipped (ETA May 14).    103ms  $0.00093  trace 470ff1e1cac17c49a21adce1ba6a4fa9\n  [2] Your order A-1042 is shipped (ETA May 14).    102ms  $0.00093  trace 1e148b5c371db59434b0fd936a4f1132\n\nitem 5faf0847-6b49-4fb1-96a4-30a4e5884274  input: {\"ticket\": \"Can I get a refund on a digital download I never opened?\"}  expected: null\n  [1] Refunds go back to the original payment method within 5 bus…    286ms  $0.0042  trace e0df9b3c23b02a30b2a2747c73ab673d\n  [2] Refunds go back to the original payment method within 5 bus…    104ms  $0.0014  trace 4c425c486cdcc0df986a5b4b1f5db6a0\n\nitem 6e5a714c-fb14-4ccb-b31e-2ede2de11066  input: {\"ticket\": \"Has my package B2017 shipped yet? The tracking page shows…  expected: null\n  [1] Your order B-2017 is delayed at customs (ETA May 20).    104ms  $0.0010  trace 52208893ba607e994b391447d8c4029e\n  [2] Your order B-2017 is delayed at customs (ETA May 20).    105ms  $0.0010  trace 80de28a5291690a2f1c8c654216b516d\nlangfuse-lite: no such column: experiment_run_name\n  tables: dataset_items, datasets, observations, otlp_deliveries, otlp_requests, scores\n  columns of one: langfuse-lite sql \"PRAGMA table_info(observations)\"\n\n[stdout]\nid                name                                  dataset               items  errors  avg latency  cost     scores\n68748026b1847771  after - 2026-12-02T09:01:14.663015Z   tickets-before-after  16             103ms        $0.0182\n443d2d1d43b871e2  before - 2026-12-02T09:01:11.285969Z  tickets-before-after  16             192ms        $0.0384\n[1] before - 2026-12-02T09:01:11.285969Z (443d2d1d43b871e2)  \n[2] after - 2026-12-02T09:01:14.663015Z (68748026b1847771)  \n\nitem 1f3f818a-8411-4f98-9e10-4423aeb5b746  input: {\"ticket\": \"My card ending 4242 was declined but the order went throu…  expected: null\n  [1] Sorry, I couldn't find your order. Could you send me the or…    161ms  $0.0018  trace be649cfb1ad41744a7ee11cfc7e3d0e8\n  [2] Sorry, I couldn't find your order. Could you send me the or…    102ms  $0.00097  trace 6b3f0015c867f8288cdcfb0f4573d56d\n\nitem 1fabe4d0-1ac8-4831-af85-2f95d675e8c4  input: {\"ticket\": \"Hello, I am writing about order B-2001. The tracking page…  expected: null\n  [1] Your order B-2001 is shipped (ETA May 12).    106ms  $0.0010  trace f9c1e0a6417d64ec24fc08ab9e703ca7\n  [2] Your order B-2001 is shipped (ETA May 12).    106ms  $0.0010  trace 97b8fe255e2e04152e638d7d972dcee5\n\nitem 2f2ecaa0-2543-4ab4-8966-dbd3c1529892  input: {\"ticket\": \"How do I add our VAT number to the invoice?\"}  expected: null\n  [1] Invoices are emailed after each payment and can be download…    210ms  $0.0024  trace 71205952fd560461dfcc96e220d31e9a\n  [2] Invoices are emailed after each payment and can be download…    99ms  $0.0010  trace b28094d73810a1847c09f73a8f7b5872\n\nitem 3882c208-60da-4c09-b864-923cff8c369a  input: {\"ticket\": \"I want a refund for order a-1077, the blender stopped wor…  expected: null\n  [1] Your order A-1077 is delivered.    105ms  $0.00097  trace 3980332bd9e20d17e00b8b4da18bbd01\n  [2] Your order A-1077 is delivered.    105ms  $0.00097  trace 861733ce446a98e90f37924b18370396\n\nitem 48993471-4bbf-491b-9636-fca2518fa146  input: {\"ticket\": \"Where is my order A-1042? It was supposed to arrive yeste…  expected: null\n  [1] Your order A-1042 is shipped (ETA May 14).    103ms  $0.00093  trace 470ff1e1cac17c49a21adce1ba6a4fa9\n  [2] Your order A-1042 is shipped (ETA May 14).    102ms  $0.00093  trace 1e148b5c371db59434b0fd936a4f1132\n\nitem 5faf0847-6b49-4fb1-96a4-30a4e5884274  input: {\"ticket\": \"Can I get a refund on a digital download I never opened?\"}  expected: null\n  [1] Refunds go back to the original payment method within 5 bus…    286ms  $0.0042  trace e0df9b3c23b02a30b2a2747c73ab673d\n  [2] Refunds go back to the original payment method within 5 bus…    104ms  $0.0014  trace 4c425c486cdcc0df986a5b4b1f5db6a0\n\nitem 6e5a714c-fb14-4ccb-b31e-2ede2de11066  input: {\"ticket\": \"Has my package B2017 shipped yet? The tracking page shows…  expected: null\n  [1] Your order B-2017 is delayed at customs (ETA May 20).    104ms  $0.0010  trace 52208893ba607e994b391447d8c4029e\n  [2] Your order B-2017 is delayed at customs (ETA May 20).    105ms  $0.0010  trace 80de28a5291690a2f1c8c654216b516d\nlangfuse-lite: no such column: experiment_run_name\n  tables: dataset_items, datasets, observations, otlp_deliveries, otlp_requests, scores\n  columns of one: langfuse-lite sql \"PRAGMA table_info(observations)\"\n[metadata] {\"noOutputExpected\": false}",
+      "extra": {
+       "tool_result_metadata": {
+        "tool_use_result": {
+         "stdout": "id                name                                  dataset               items  errors  avg latency  cost     scores\n68748026b1847771  after - 2026-12-02T09:01:14.663015Z   tickets-before-after  16             103ms        $0.0182\n443d2d1d43b871e2  before - 2026-12-02T09:01:11.285969Z  tickets-before-after  16             192ms        $0.0384\n[1] before - 2026-12-02T09:01:11.285969Z (443d2d1d43b871e2)  \n[2] after - 2026-12-02T09:01:14.663015Z (68748026b1847771)  \n\nitem 1f3f818a-8411-4f98-9e10-4423aeb5b746  input: {\"ticket\": \"My card ending 4242 was declined but the order went throu…  expected: null\n  [1] Sorry, I couldn't find your order. Could you send me the or…    161ms  $0.0018  trace be649cfb1ad41744a7ee11cfc7e3d0e8\n  [2] Sorry, I couldn't find your order. Could you send me the or…    102ms  $0.00097  trace 6b3f0015c867f8288cdcfb0f4573d56d\n\nitem 1fabe4d0-1ac8-4831-af85-2f95d675e8c4  input: {\"ticket\": \"Hello, I am writing about order B-2001. The tracking page…  expected: null\n  [1] Your order B-2001 is shipped (ETA May 12).    106ms  $0.0010  trace f9c1e0a6417d64ec24fc08ab9e703ca7\n  [2] Your order B-2001 is shipped (ETA May 12).    106ms  $0.0010  trace 97b8fe255e2e04152e638d7d972dcee5\n\nitem 2f2ecaa0-2543-4ab4-8966-dbd3c1529892  input: {\"ticket\": \"How do I add our VAT number to the invoice?\"}  expected: null\n  [1] Invoices are emailed after each payment and can be download…    210ms  $0.0024  trace 71205952fd560461dfcc96e220d31e9a\n  [2] Invoices are emailed after each payment and can be download…    99ms  $0.0010  trace b28094d73810a1847c09f73a8f7b5872\n\nitem 3882c208-60da-4c09-b864-923cff8c369a  input: {\"ticket\": \"I want a refund for order a-1077, the blender stopped wor…  expected: null\n  [1] Your order A-1077 is delivered.    105ms  $0.00097  trace 3980332bd9e20d17e00b8b4da18bbd01\n  [2] Your order A-1077 is delivered.    105ms  $0.00097  trace 861733ce446a98e90f37924b18370396\n\nitem 48993471-4bbf-491b-9636-fca2518fa146  input: {\"ticket\": \"Where is my order A-1042? It was supposed to arrive yeste…  expected: null\n  [1] Your order A-1042 is shipped (ETA May 14).    103ms  $0.00093  trace 470ff1e1cac17c49a21adce1ba6a4fa9\n  [2] Your order A-1042 is shipped (ETA May 14).    102ms  $0.00093  trace 1e148b5c371db59434b0fd936a4f1132\n\nitem 5faf0847-6b49-4fb1-96a4-30a4e5884274  input: {\"ticket\": \"Can I get a refund on a digital download I never opened?\"}  expected: null\n  [1] Refunds go back to the original payment method within 5 bus…    286ms  $0.0042  trace e0df9b3c23b02a30b2a2747c73ab673d\n  [2] Refunds go back to the original payment method within 5 bus…    104ms  $0.0014  trace 4c425c486cdcc0df986a5b4b1f5db6a0\n\nitem 6e5a714c-fb14-4ccb-b31e-2ede2de11066  input: {\"ticket\": \"Has my package B2017 shipped yet? The tracking page shows…  expected: null\n  [1] Your order B-2017 is delayed at customs (ETA May 20).    104ms  $0.0010  trace 52208893ba607e994b391447d8c4029e\n  [2] Your order B-2017 is delayed at customs (ETA May 20).    105ms  $0.0010  trace 80de28a5291690a2f1c8c654216b516d\nlangfuse-lite: no such column: experiment_run_name\n  tables: dataset_items, datasets, observations, otlp_deliveries, otlp_requests, scores\n  columns of one: langfuse-lite sql \"PRAGMA table_info(observations)\"",
+         "stderr": "",
+         "interrupted": false,
+         "isImage": false,
+         "noOutputExpected": false
+        },
+        "raw_tool_result": {
+         "tool_use_id": "toolu_01EBxRyokiupamodCZXaPssH",
+         "type": "tool_result",
+         "content": "id                name                                  dataset               items  errors  avg latency  cost     scores\n68748026b1847771  after - 2026-12-02T09:01:14.663015Z   tickets-before-after  16             103ms        $0.0182\n443d2d1d43b871e2  before - 2026-12-02T09:01:11.285969Z  tickets-before-after  16             192ms        $0.0384\n[1] before - 2026-12-02T09:01:11.285969Z (443d2d1d43b871e2)  \n[2] after - 2026-12-02T09:01:14.663015Z (68748026b1847771)  \n\nitem 1f3f818a-8411-4f98-9e10-4423aeb5b746  input: {\"ticket\": \"My card ending 4242 was declined but the order went throu…  expected: null\n  [1] Sorry, I couldn't find your order. Could you send me the or…    161ms  $0.0018  trace be649cfb1ad41744a7ee11cfc7e3d0e8\n  [2] Sorry, I couldn't find your order. Could you send me the or…    102ms  $0.00097  trace 6b3f0015c867f8288cdcfb0f4573d56d\n\nitem 1fabe4d0-1ac8-4831-af85-2f95d675e8c4  input: {\"ticket\": \"Hello, I am writing about order B-2001. The tracking page…  expected: null\n  [1] Your order B-2001 is shipped (ETA May 12).    106ms  $0.0010  trace f9c1e0a6417d64ec24fc08ab9e703ca7\n  [2] Your order B-2001 is shipped (ETA May 12).    106ms  $0.0010  trace 97b8fe255e2e04152e638d7d972dcee5\n\nitem 2f2ecaa0-2543-4ab4-8966-dbd3c1529892  input: {\"ticket\": \"How do I add our VAT number to the invoice?\"}  expected: null\n  [1] Invoices are emailed after each payment and can be download…    210ms  $0.0024  trace 71205952fd560461dfcc96e220d31e9a\n  [2] Invoices are emailed after each payment and can be download…    99ms  $0.0010  trace b28094d73810a1847c09f73a8f7b5872\n\nitem 3882c208-60da-4c09-b864-923cff8c369a  input: {\"ticket\": \"I want a refund for order a-1077, the blender stopped wor…  expected: null\n  [1] Your order A-1077 is delivered.    105ms  $0.00097  trace 3980332bd9e20d17e00b8b4da18bbd01\n  [2] Your order A-1077 is delivered.    105ms  $0.00097  trace 861733ce446a98e90f37924b18370396\n\nitem 48993471-4bbf-491b-9636-fca2518fa146  input: {\"ticket\": \"Where is my order A-1042? It was supposed to arrive yeste…  expected: null\n  [1] Your order A-1042 is shipped (ETA May 14).    103ms  $0.00093  trace 470ff1e1cac17c49a21adce1ba6a4fa9\n  [2] Your order A-1042 is shipped (ETA May 14).    102ms  $0.00093  trace 1e148b5c371db59434b0fd936a4f1132\n\nitem 5faf0847-6b49-4fb1-96a4-30a4e5884274  input: {\"ticket\": \"Can I get a refund on a digital download I never opened?\"}  expected: null\n  [1] Refunds go back to the original payment method within 5 bus…    286ms  $0.0042  trace e0df9b3c23b02a30b2a2747c73ab673d\n  [2] Refunds go back to the original payment method within 5 bus…    104ms  $0.0014  trace 4c425c486cdcc0df986a5b4b1f5db6a0\n\nitem 6e5a714c-fb14-4ccb-b31e-2ede2de11066  input: {\"ticket\": \"Has my package B2017 shipped yet? The tracking page shows…  expected: null\n  [1] Your order B-2017 is delayed at customs (ETA May 20).    104ms  $0.0010  trace 52208893ba607e994b391447d8c4029e\n  [2] Your order B-2017 is delayed at customs (ETA May 20).    105ms  $0.0010  trace 80de28a5291690a2f1c8c654216b516d\nlangfuse-lite: no such column: experiment_run_name\n  tables: dataset_items, datasets, observations, otlp_deliveries, otlp_requests, scores\n  columns of one: langfuse-lite sql \"PRAGMA table_info(observations)\"",
+         "is_error": false
+        }
+       },
+       "tool_result_is_error": false
+      }
+     }
+    ]
+   },
+   "metrics": {
+    "prompt_tokens": 26290,
+    "completion_tokens": 762,
+    "cached_tokens": 25093,
+    "cost_usd": 0.013120800000000002,
+    "extra": {
+     "cache_creation_input_tokens": 1195,
+     "cache_read_input_tokens": 25093,
+     "output_tokens_details": {
+      "thinking_tokens": 107
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 1195
+     },
+     "inference_geo": "global",
+     "iterations": [],
+     "speed": "standard",
+     "fallback_credit": null,
+     "cost_source": "litellm_estimate"
+    }
+   },
+   "llm_call_count": 1,
+   "extra": {
+    "stop_reason": "tool_use",
+    "is_sidechain": false,
+    "cwd": "/app"
+   }
+  },
+  {
+   "step_id": 8,
+   "timestamp": "2026-12-02T09:01:18.912Z",
+   "source": "agent",
+   "model_name": "claude-sonnet-5-5",
+   "message": "",
+   "tool_calls": [
+    {
+     "tool_call_id": "toolu_01EcpfNBYaCPSQ9wuaNDn7dw",
+     "function_name": "Bash",
+     "arguments": {
+      "command": "cd /app; langfuse-lite sql \"select substr(experiment_name,1,8) r, count(*) n, sum(input_usage) p from observations where type='GENERATION' and experiment_name is not null group by 1\" 2>&1|head; langfuse-lite compare before after --json | python3 -c \"\nimport sys,json;d=json.load(sys.stdin);print(str(d)[:300])\""
+     },
+     "extra": {
+      "raw_arguments": {
+       "command": "cd /app; langfuse-lite sql \"select substr(experiment_name,1,8) r, count(*) n, sum(input_usage) p from observations where type='GENERATION' and experiment_name is not null group by 1\" 2>&1|head; langfuse-lite compare before after --json | python3 -c \"\nimport sys,json;d=json.load(sys.stdin);print(str(d)[:300])\""
+      },
+      "tool_use_name": "Bash"
+     }
+    }
+   ],
+   "observation": {
+    "results": [
+     {
+      "source_call_id": "toolu_01EcpfNBYaCPSQ9wuaNDn7dw",
+      "content": "r         n   p\nafter -   32  6316\nbefore -  56  14384\n{'runs': [{'id': '443d2d1d43b871e2', 'name': 'before - 2026-12-02T09:01:11.285969Z', 'summary': {}}, {'id': '68748026b1847771', 'name': 'after - 2026-12-02T09:01:14.663015Z', 'summary': {}}], 'items': [{'itemId': '1f3f818a-8411-4f98-9e10-4423aeb5b746', 'input': '{\"ticket\": \"My card ending 4242 was d\n\n[stdout]\nr         n   p\nafter -   32  6316\nbefore -  56  14384\n{'runs': [{'id': '443d2d1d43b871e2', 'name': 'before - 2026-12-02T09:01:11.285969Z', 'summary': {}}, {'id': '68748026b1847771', 'name': 'after - 2026-12-02T09:01:14.663015Z', 'summary': {}}], 'items': [{'itemId': '1f3f818a-8411-4f98-9e10-4423aeb5b746', 'input': '{\"ticket\": \"My card ending 4242 was d\n[metadata] {\"noOutputExpected\": false}",
+      "extra": {
+       "tool_result_metadata": {
+        "tool_use_result": {
+         "stdout": "r         n   p\nafter -   32  6316\nbefore -  56  14384\n{'runs': [{'id': '443d2d1d43b871e2', 'name': 'before - 2026-12-02T09:01:11.285969Z', 'summary': {}}, {'id': '68748026b1847771', 'name': 'after - 2026-12-02T09:01:14.663015Z', 'summary': {}}], 'items': [{'itemId': '1f3f818a-8411-4f98-9e10-4423aeb5b746', 'input': '{\"ticket\": \"My card ending 4242 was d",
+         "stderr": "",
+         "interrupted": false,
+         "isImage": false,
+         "noOutputExpected": false
+        },
+        "raw_tool_result": {
+         "tool_use_id": "toolu_01EcpfNBYaCPSQ9wuaNDn7dw",
+         "type": "tool_result",
+         "content": "r         n   p\nafter -   32  6316\nbefore -  56  14384\n{'runs': [{'id': '443d2d1d43b871e2', 'name': 'before - 2026-12-02T09:01:11.285969Z', 'summary': {}}, {'id': '68748026b1847771', 'name': 'after - 2026-12-02T09:01:14.663015Z', 'summary': {}}], 'items': [{'itemId': '1f3f818a-8411-4f98-9e10-4423aeb5b746', 'input': '{\"ticket\": \"My card ending 4242 was d",
+         "is_error": false
+        }
+       },
+       "tool_result_is_error": false
+      }
+     }
+    ]
+   },
+   "metrics": {
+    "prompt_tokens": 28617,
+    "completion_tokens": 177,
+    "cached_tokens": 26288,
+    "cost_usd": 0.010220300000000002,
+    "extra": {
+     "cache_creation_input_tokens": 2327,
+     "cache_read_input_tokens": 26288,
+     "output_tokens_details": {
+      "thinking_tokens": 0
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 2327
+     },
+     "inference_geo": "global",
+     "iterations": [],
+     "speed": "standard",
+     "fallback_credit": null,
+     "cost_source": "litellm_estimate"
+    }
+   },
+   "llm_call_count": 1,
+   "extra": {
+    "stop_reason": "tool_use",
+    "is_sidechain": false,
+    "cwd": "/app"
+   }
+  },
+  {
+   "step_id": 9,
+   "timestamp": "2026-12-02T09:01:25.444Z",
+   "source": "agent",
+   "model_name": "claude-sonnet-5-5",
+   "message": "Prompt tokens per ticket fell from 899 to 395, a 56% cut, and every reply is word for word the same.\n\n**Where the tokens went.** `RESPOND[\"max_tokens\"]` in `bot/config.py` was 16, with the comment \"keep replies short and cheap\". Most replies are longer than 16 tokens, so they were cut off. `bot/llm.py` then continued each one with a new request that re-sent the full prompt (system prompt, ticket and help-center articles) plus the partial reply. Sixteen tickets made 40 `respond` calls, and each call carried the whole prompt again.\n\n**The fix.** I changed `max_tokens` to 256 in `bot/config.py` and left everything else alone. The model still writes the same one or two sentences. They now arrive in one call instead of several.\n\n**Results on `data/tickets.jsonl`** (16 tickets, `langfuse-lite compare before after`):\n\n| | before | after |\n|---|---|---|\n| `respond` calls | 40 | 16 |\n| prompt tokens, all calls | 14,384 | 6,316 |\n| prompt tokens per ticket | 899 | 395 |\n| cost for the run | $0.0384 | $0.0182 |\n\n- **Replies:** the plain `bot.run` outputs from before and after are byte-identical (`cmp` reported no difference). The compare view also shows the same replies for each ticket.\n- **Latency:** average latency per item dropped from 192 ms to 103 ms.\n- **Runs:** the `before` and `after` runs come from a helper script at `/tmp/scripts/cmp.py`, outside the repo. It runs the tickets through `handle()` with `max_tokens` set to 16 and then 256. That is how `compare` could line the two up item by item.\n- **Extra traces:** the `langfuse-lite` database also holds some ungrouped traces from my plain `bot.run` runs. Only the `before` and `after` experiment runs matter for the numbers above.\n- **Unexplored:** I didn't try trimming the system prompt or lowering `TOP_K`, since the continuations were the bulk of the waste and the target was already met.",
+   "metrics": {
+    "prompt_tokens": 28990,
+    "completion_tokens": 713,
+    "cached_tokens": 28615,
+    "cost_usd": 0.010928,
+    "extra": {
+     "cache_creation_input_tokens": 373,
+     "cache_read_input_tokens": 28615,
+     "output_tokens_details": {
+      "thinking_tokens": 0
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 373
+     },
+     "inference_geo": "global",
+     "iterations": [],
+     "speed": "standard",
+     "fallback_credit": null,
+     "cost_source": "litellm_estimate"
+    }
+   },
+   "llm_call_count": 1,
+   "extra": {
+    "stop_reason": "end_turn",
+    "is_sidechain": false,
+    "cwd": "/app"
+   }
+  }
+ ],
+ "final_metrics": {
+  "total_prompt_tokens": 194434,
+  "total_completion_tokens": 2814,
+  "total_cached_tokens": 165430,
+  "total_cost_usd": 0.11718500000000001,
+  "total_steps": 9,
+  "extra": {
+   "service_tiers": [
+    "standard"
+   ],
+   "total_cache_creation_input_tokens": 28988,
+   "total_cache_read_input_tokens": 165430
+  }
+ }
+}
