@@ -1,0 +1,9 @@
+{
+  "A-1042": {"status": "shipped", "eta": "May 14"},
+  "A-1043": {"status": "processing", "eta": "May 16"},
+  "A-1077": {"status": "delivered", "eta": null},
+  "A-1100": {"status": "refunded", "eta": null},
+  "A-1205": {"status": "cancelled", "eta": null},
+  "B-2001": {"status": "shipped", "eta": "May 12"},
+  "B-2017": {"status": "delayed at customs", "eta": "May 20"}
+}

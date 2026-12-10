@@ -1,0 +1,12 @@
+{"ticket": "Please refund my last order, the shoes don't fit.", "category": "refund"}
+{"ticket": "I returned the jacket two weeks ago, when do I get my money back?", "category": "refund"}
+{"ticket": "Can I send it back and get a refund? It arrived broken.", "category": "refund"}
+{"ticket": "Why was my card charged 49 euros yesterday?", "category": "billing"}
+{"ticket": "I need an invoice with my company name on it.", "category": "billing"}
+{"ticket": "My payment failed but the money left my account.", "category": "billing"}
+{"ticket": "My parcel hasn't arrived and it has been ten days.", "category": "shipping"}
+{"ticket": "How long does delivery to Austria take?", "category": "shipping"}
+{"ticket": "The tracking link says the package is stuck in Leipzig.", "category": "shipping"}
+{"ticket": "I can't log in since I changed my phone.", "category": "account"}
+{"ticket": "How do I change the email address on my profile?", "category": "account"}
+{"ticket": "Do you sell gift wrapping?", "category": "other"}

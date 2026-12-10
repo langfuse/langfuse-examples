@@ -20,6 +20,7 @@ Here, we try to highlight amazing work by our contributors and partners.
 | [Custom Annotation UI](./applications/custom-annotation-ui) | An example on building a custom annotation UI using Langfuse APIs. | [@aabedraba](https://github.com/aabedraba) |
 | [Kiro Langfuse Integration](./applications/kiro-langfuse) | Kiro IDE hooks that send AI agent activity traces to Langfuse. | [@nklmish](https://github.com/nklmish) |
 | [Laravel Langfuse Integration](./applications/laravel-langfuse) | Laravel examples demonstrating auto-instrumented Langfuse tracing with Laravel AI, Prism, and Neuron AI. | [@axyr](https://github.com/axyr) |
+| [Local AI Engineering with langfuse-lite](./applications/langfuse-lite-local-ai-engineering) | Four coding-agent trajectories that debug, measure and improve an LLM app with traces and experiments in langfuse-lite, a local Langfuse. | [@langfuse](https://github.com/langfuse) |
 
 ## Deployment Examples
 

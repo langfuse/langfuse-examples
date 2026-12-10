@@ -1,0 +1,32 @@
+diff -ruN -x .langfuse -x __pycache__ -x '*.pyc' a/bot/extract.py b/bot/extract.py
+--- a/bot/extract.py
++++ b/bot/extract.py
+@@ -11,9 +11,18 @@
+ CATEGORIES = ("refund", "billing", "shipping", "account", "other")
+ EXTRACT_PROMPT = (
+     "You extract fields from customer support tickets for an online store. Reply with a JSON object "
+-    "with two keys: category, one of refund, billing, shipping, account or other; and order_id, the "
+-    "order number the customer asks about, or null."
++    "with two keys: category and order_id.\n"
++    "category must be exactly one of these five labels (no other words):\n"
++    "- refund: returning items, sending something back, money back, refunds\n"
++    "- billing: charges, payments, failed payments, invoices, accepted payment methods/cards\n"
++    "- shipping: delivery, parcels, tracking, delivery times and options\n"
++    "- account: login/sign-in, password, profile, email address\n"
++    "- other: anything else (e.g. product questions, gift wrapping)\n"
++    "Never use labels like returns, payments, delivery or login; map them to the five labels above.\n"
++    "order_id is the order number the customer asks about, or null."
+ )
++SYNONYMS = {"returns": "refund", "return": "refund", "payments": "billing", "payment": "billing",
++            "invoice": "billing", "delivery": "shipping", "login": "account", "password": "account"}
+ FENCE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.S)
+ 
+ 
+@@ -29,6 +38,7 @@
+ 
+ def normalize_category(label) -> str:
+     label = str(label or "").strip().lower()
++    label = SYNONYMS.get(label, label)
+     return label if label in CATEGORIES else "other"
+ 
+ 
